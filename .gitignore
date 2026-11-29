@@ -1,0 +1,28 @@
+out
+dist
+personal_docs
+node_modules
+
+# Vitest
+coverage
+
+.env*
+!.env.example
+
+# DB
+postgres-data
+
+# Local schema/code backups
+*.backup.ts
+
+.DS_Store
+
+*.md
+# Local tooling
+graphify-out/
+.claude/
+# graphify hooks hold machine-specific paths
+.husky/post-commit
+.husky/post-checkout
+.husky/post-merge
+.husky/post-rewrite

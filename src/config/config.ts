@@ -1,0 +1,52 @@
+import { env } from "./env.js";
+
+export const config = {
+  env: env.NODE_ENV,
+  isDev: env.NODE_ENV === "development",
+  isProd: env.NODE_ENV === "production",
+  isTest: env.NODE_ENV === "test",
+
+  server: {
+    port: env.APP_PORT,
+    cors: {
+      origin: env.ALLOWED_ORIGINS,
+      credentials: true,
+    },
+    trustedProxyHops: env.TRUSTED_PROXY_HOPS,
+  },
+
+  s3: {
+    region: env.AWS_REGION,
+    bucket: env.AWS_STUDENT_DOCUMENTS_BUCKET_NAME,
+    credentials: {
+      accessKeyId: env.AWS_ACCESS_KEY_ID,
+      secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
+    },
+  },
+
+  db: {
+    url: env.DATABASE_URL,
+    sslCa: env.DATABASE_SSL_CA,
+    poolMin: 2,
+    poolMax: 10,
+    idleTimeoutMs: 30_000,
+  },
+
+  rateLimit: {
+    windowMs: env.RATE_LIMIT_WINDOW_MS,
+    max: env.RATE_LIMIT_MAX,
+  },
+
+  log: {
+    level: env.LOG_LEVEL,
+  },
+
+  smtp: env.SMTP_HOST
+    ? {
+        host: env.SMTP_HOST,
+        port: env.SMTP_PORT!,
+        user: env.SMTP_USER!,
+        pass: env.SMTP_PASS!,
+      }
+    : null,
+} as const;

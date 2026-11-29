@@ -1,0 +1,19 @@
+# Replace example.com with the installation's domain.
+example.com {
+	reverse_proxy :3000
+	handle_errors {
+		respond "{err.status_code} {err.status_text}"
+	}
+}
+
+www.example.com {
+	redir https://example.com{uri} permanent
+}
+
+api.example.com {
+	reverse_proxy :3001
+
+	handle_errors {
+		respond "{err.status_code} {err.status_text}"
+	}
+}

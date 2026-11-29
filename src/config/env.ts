@@ -1,0 +1,93 @@
+import { z } from "zod";
+
+/**
+ * The single source of truth for all environment variables.
+ * When you add a new environment variable, add it here as well. Otherwise, type safety will be lost.
+ */
+const emptyAsUnset = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((value) => (value === "" ? undefined : value), schema);
+
+const EnvSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("production"),
+
+  APP_PORT: z.coerce.number().int().positive().default(3001),
+  APP_WEB_URL: z.url(),
+  APP_WEB_HOST: z.string(),
+
+  // The organisation running this installation, as shown in emails and the
+  // API docs. An empty value in the .env file counts as unset.
+  APP_NAME: z.string().min(1).default("Consultancy Console"),
+  SUPPORT_EMAIL: emptyAsUnset(z.email().optional()),
+  SUPPORT_PHONE: emptyAsUnset(z.string().optional()),
+  EMAIL_LOGO_URL: emptyAsUnset(z.url().optional()),
+
+  // DATABASE_URL — Postgres connection string
+  DATABASE_URL: z.url(),
+  // Path to a CA bundle. Set it only when the database is reached over an
+  // untrusted network; a loopback connection needs no TLS.
+  DATABASE_SSL_CA: z.string().optional(),
+
+  // AWS
+  AWS_STUDENT_DOCUMENTS_BUCKET_NAME: z.string(),
+  AWS_REGION: z.string(),
+  AWS_REDIS_URL: z.string(),
+  AWS_ACCESS_KEY_ID: z.string(),
+  AWS_SECRET_ACCESS_KEY: z.string(),
+
+  // SEED
+  SEED_ADMIN_EMAIL: z.string().optional(),
+  SEED_ADMIN_PASSWORD: z.string().optional(),
+
+  BETTER_AUTH_SECRET: z.string().min(32),
+  BETTER_AUTH_URL: z.url(),
+
+  ALLOWED_ORIGINS: z
+    .string()
+    .transform((s) =>
+      s
+        .split(",")
+        .map((o) => o.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(z.url()).min(1)),
+
+  LOG_LEVEL: z
+    .enum(["fatal", "error", "warn", "info", "debug", "trace"])
+    .default("info"),
+
+  // Rate limit
+  RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
+  RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
+  TRUSTED_PROXY_HOPS: z.coerce.number().int(),
+
+  // Email service
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().optional(),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  SMTP_FROM: z.email().optional(),
+  SMTP_SECURE: z.coerce.boolean().default(true),
+
+  // Web Push (VAPID). Push is enabled only when all three are set.
+  VAPID_PUBLIC_KEY: z.string().optional(),
+  VAPID_PRIVATE_KEY: z.string().optional(),
+  VAPID_SUBJECT: z
+    .union([z.literal(""), z.string().regex(/^(mailto:|https:\/\/)/)])
+    .optional(),
+});
+
+// Validate
+const parsed = EnvSchema.safeParse(process.env);
+
+if (!parsed.success) {
+  console.error("Error: Invalid environment configuration:");
+  for (const issue of parsed.error.issues) {
+    console.error(`  - ${issue.path.join(".")}: ${issue.message}`);
+  }
+  process.exit(1);
+}
+
+// export type-safe env
+export const env = parsed.data;
+
+export type Env = z.infer<typeof EnvSchema>;

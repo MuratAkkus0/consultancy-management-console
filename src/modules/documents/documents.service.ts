@@ -1,0 +1,616 @@
+import { randomUUID } from "node:crypto";
+import { and, eq, inArray, isNull, ne, type SQL } from "drizzle-orm";
+import createHttpError from "http-errors";
+import {
+  consultantAssignmentsTable,
+  db,
+  documentsTable,
+  documentTypesTable,
+  users,
+} from "../../db/index.js";
+import { storage } from "../../lib/storage.js";
+import {
+  notifyDocumentReviewed,
+  notifyDocumentUploaded,
+} from "./documents.notifications.js";
+import type {
+  ConsultantCreateDocumentDTO,
+  CreateDocumentDTO,
+  DocumentQuery,
+  MyDocumentQuery,
+  ReviewDocumentDTO,
+} from "./documents.types.js";
+
+// What API responses expose about a document. documentKey stays internal
+const documentColumns = {
+  id: true,
+  studentId: true,
+  uploadedById: true,
+  documentTypeId: true,
+  status: true,
+  reviewStatus: true,
+  documentName: true,
+  mimeType: true,
+  sizeBytes: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+const documentTypeColumns = { id: true, code: true, name: true } as const;
+
+// INSERT-precondition guard
+const assertDocumentType = async (id: string) => {
+  const documentType = await db.query.documentTypesTable.findFirst({
+    where: and(
+      eq(documentTypesTable.id, id),
+      isNull(documentTypesTable.deletedAt),
+    ),
+    columns: { id: true, code: true },
+  });
+
+  if (!documentType) {
+    throw createHttpError(404, "Document type not found.");
+  }
+  return documentType;
+};
+
+// Consultant scoping, the document's owner must be actively assigned to this consultant.
+//  Inlined into WHEREs so an unassigned student's documents are unreachable by construction.
+const ownedByAssignedStudent = (consultantId: string) =>
+  inArray(
+    documentsTable.studentId,
+    db
+      .select({ id: consultantAssignmentsTable.studentId })
+      .from(consultantAssignmentsTable)
+      .where(
+        and(
+          eq(consultantAssignmentsTable.consultantId, consultantId),
+          isNull(consultantAssignmentsTable.deletedAt),
+        ),
+      ),
+  );
+
+// INSERT-precondition guard: a consultant may only act on a student actively
+// assigned to them. 404 (not 403) so an unassigned student is indistinguishable
+// from a non-existent one.
+const assertStudentAssignedToConsultant = async (
+  consultantId: string,
+  studentId: string,
+) => {
+  const assignment = await db.query.consultantAssignmentsTable.findFirst({
+    where: and(
+      eq(consultantAssignmentsTable.consultantId, consultantId),
+      eq(consultantAssignmentsTable.studentId, studentId),
+      isNull(consultantAssignmentsTable.deletedAt),
+    ),
+    columns: { studentId: true },
+  });
+
+  if (!assignment) {
+    throw createHttpError(404, "Student not found.");
+  }
+};
+
+// INSERT-precondition guard for admin uploads: the target must be a real,
+// non-deleted student (admins act on anyone, so there is no assignment to
+// check). Turns a would-be FK violation into a clean 404.
+const assertStudentExists = async (studentId: string) => {
+  const student = await db.query.users.findFirst({
+    where: and(
+      eq(users.id, studentId),
+      eq(users.role, "student"),
+      ne(users.status, "deleted"),
+      ne(users.status, "soft_deleted"),
+    ),
+    columns: { id: true },
+  });
+
+  if (!student) {
+    throw createHttpError(404, "Student not found.");
+  }
+};
+
+const applyReviewStatus = async (
+  scope: SQL | undefined,
+  reviewStatus: ReviewDocumentDTO["reviewStatus"],
+) =>
+  db.transaction(async (tx) => {
+    const [current] = await tx
+      .select()
+      .from(documentsTable)
+      .where(scope)
+      .for("update");
+
+    if (!current) {
+      throw createHttpError(404, "Document not found.");
+    }
+
+    if (current.reviewStatus === reviewStatus) {
+      return { document: current, changed: false };
+    }
+
+    const [updated] = await tx
+      .update(documentsTable)
+      .set({ reviewStatus })
+      .where(eq(documentsTable.id, current.id))
+      .returning();
+
+    return { document: updated!, changed: true };
+  });
+
+const paginatedList = async (
+  where: SQL | undefined,
+  page: number,
+  limit: number,
+) => {
+  const offset = (page - 1) * limit;
+
+  const [data, total] = await Promise.all([
+    db.query.documentsTable.findMany({
+      limit,
+      offset,
+      where,
+      orderBy: (documents, { desc }) => [desc(documents.createdAt)],
+      columns: documentColumns,
+      with: { documentType: { columns: documentTypeColumns } },
+    }),
+    db.$count(documentsTable, where),
+  ]);
+
+  return { data, total };
+};
+
+// Strips the storage address(documentKey) before a row leaves the service.
+const toResponse = <T extends { documentKey: string }>(document: T) => {
+  const { documentKey: _key, ...rest } = document;
+  return rest;
+};
+
+const FILE_EXT_BY_MIME = {
+  "application/pdf": "pdf",
+  "image/jpeg": "jpg",
+  "image/png": "png",
+} as const;
+
+export const documentsService = {
+  // Step 1 of the upload flow: validate the intent, create the row as
+  // "pending" and hand back a short-lived URL the client PUTs the file to.
+  // The S3 key is server-generated — a client-chosen key would allow
+  // overwriting someone else's object.
+  createForStudent: async (studentId: string, data: CreateDocumentDTO) => {
+    const { code } = await assertDocumentType(data.documentTypeId);
+
+    const documentKey = `private/students/${studentId}/documents/${code}-${randomUUID()}.${FILE_EXT_BY_MIME[data.mimeType]}`;
+
+    const [document] = await db
+      .insert(documentsTable)
+      .values({ ...data, studentId, uploadedById: studentId, documentKey })
+      .returning();
+
+    const uploadUrl = await storage.getUploadUrl(documentKey, data.mimeType);
+
+    return { document: toResponse(document!), uploadUrl };
+  },
+
+  // Same intent flow as createForStudent, but a consultant uploads into an
+  // assigned student's area on their behalf. The file still lives under the
+  // student's key prefix (they own it); uploadedById records the consultant.
+  // reviewStatus stays at its "pending" default: every upload is reviewed the
+  // same way, so admin/consultant can later move it to accepted/rejected.
+  createForConsultant: async (
+    consultantId: string,
+    data: ConsultantCreateDocumentDTO,
+  ) => {
+    const { studentId, ...documentData } = data;
+
+    await assertStudentAssignedToConsultant(consultantId, studentId);
+    const { code } = await assertDocumentType(documentData.documentTypeId);
+
+    const documentKey = `private/students/${studentId}/documents/${code}-${randomUUID()}.${FILE_EXT_BY_MIME[documentData.mimeType]}`;
+
+    const [document] = await db
+      .insert(documentsTable)
+      .values({
+        ...documentData,
+        studentId,
+        uploadedById: consultantId,
+        documentKey,
+      })
+      .returning();
+
+    const uploadUrl = await storage.getUploadUrl(
+      documentKey,
+      documentData.mimeType,
+    );
+
+    return { document: toResponse(document!), uploadUrl };
+  },
+
+  // Same as createForConsultant, but an admin acts on any student — there is no
+  // assignment to check, only that the student exists. uploadedById records the
+  // admin; reviewStatus stays at its "pending" default and is set later via the
+  // review endpoint, just like every other upload.
+  createForAdmin: async (adminId: string, data: ConsultantCreateDocumentDTO) => {
+    const { studentId, ...documentData } = data;
+
+    await assertStudentExists(studentId);
+    const { code } = await assertDocumentType(documentData.documentTypeId);
+
+    const documentKey = `private/students/${studentId}/documents/${code}-${randomUUID()}.${FILE_EXT_BY_MIME[documentData.mimeType]}`;
+
+    const [document] = await db
+      .insert(documentsTable)
+      .values({
+        ...documentData,
+        studentId,
+        uploadedById: adminId,
+        documentKey,
+      })
+      .returning();
+
+    const uploadUrl = await storage.getUploadUrl(
+      documentKey,
+      documentData.mimeType,
+    );
+
+    return { document: toResponse(document!), uploadUrl };
+  },
+
+  // Step 2: the client reports the PUT succeeded. We only believe it after
+  // asking S3 whether the object is really there — otherwise a dishonest or
+  // broken client could flip a ghost row to "uploaded".
+  confirmUploadForStudent: async (studentId: string, id: string) => {
+    const scope = and(
+      eq(documentsTable.id, id),
+      eq(documentsTable.studentId, studentId),
+      isNull(documentsTable.deletedAt),
+    );
+
+    const document = await db.query.documentsTable.findFirst({ where: scope });
+
+    if (!document) {
+      throw createHttpError(404, "Document not found.");
+    }
+
+    // Confirming twice is not an error — the second call just reports the
+    // state that already holds (idempotent).
+    if (document.status === "uploaded") {
+      return toResponse(document);
+    }
+
+    const exists = await storage.objectExists(document.documentKey);
+    if (!exists) {
+      throw createHttpError(409, "The file has not been uploaded yet.");
+    }
+
+    const [updated] = await db
+      .update(documentsTable)
+      .set({ status: "uploaded" })
+      .where(and(scope, eq(documentsTable.status, "pending")))
+      .returning();
+
+    // 0 row - someone already set that to uploaded. idempotent
+    if (!updated) {
+      return toResponse({ ...document, status: "uploaded" as const });
+    }
+
+    notifyDocumentUploaded(updated);
+
+    return toResponse(updated);
+  },
+
+  // Consultant confirms an upload they started for an assigned student. Scoped
+  // by assignment (not by a fixed studentId) so it can only touch documents of
+  // the consultant's own students.
+  confirmUploadForConsultant: async (consultantId: string, id: string) => {
+    const scope = and(
+      eq(documentsTable.id, id),
+      isNull(documentsTable.deletedAt),
+      ownedByAssignedStudent(consultantId),
+    );
+
+    const document = await db.query.documentsTable.findFirst({ where: scope });
+
+    if (!document) {
+      throw createHttpError(404, "Document not found.");
+    }
+
+    if (document.status === "uploaded") {
+      return toResponse(document);
+    }
+
+    const exists = await storage.objectExists(document.documentKey);
+    if (!exists) {
+      throw createHttpError(409, "The file has not been uploaded yet.");
+    }
+
+    const [updated] = await db
+      .update(documentsTable)
+      .set({ status: "uploaded" })
+      .where(and(scope, eq(documentsTable.status, "pending")))
+      .returning();
+
+    // 0 row - someone already set that to uploaded. idempotent
+    if (!updated) {
+      return toResponse({ ...document, status: "uploaded" as const });
+    }
+
+    notifyDocumentUploaded(updated);
+
+    return toResponse(updated);
+  },
+
+  // Admin confirms an upload for any document — scoped by id only.
+  confirmUploadForAdmin: async (id: string) => {
+    const scope = and(
+      eq(documentsTable.id, id),
+      isNull(documentsTable.deletedAt),
+    );
+
+    const document = await db.query.documentsTable.findFirst({ where: scope });
+
+    if (!document) {
+      throw createHttpError(404, "Document not found.");
+    }
+
+    if (document.status === "uploaded") {
+      return toResponse(document);
+    }
+
+    const exists = await storage.objectExists(document.documentKey);
+    if (!exists) {
+      throw createHttpError(409, "The file has not been uploaded yet.");
+    }
+
+    const [updated] = await db
+      .update(documentsTable)
+      .set({ status: "uploaded" })
+      .where(and(scope, eq(documentsTable.status, "pending")))
+      .returning();
+
+    // 0 row - someone already set that to uploaded. idempotent
+    if (!updated) {
+      return toResponse({ ...document, status: "uploaded" as const });
+    }
+
+    notifyDocumentUploaded(updated);
+
+    return toResponse(updated);
+  },
+
+  // The student sees all of their own documents, including pending ones —
+  // those are their unfinished uploads, with status telling them so.
+  listForStudent: async (studentId: string, params: MyDocumentQuery) => {
+    const conditions = [
+      eq(documentsTable.studentId, studentId),
+      isNull(documentsTable.deletedAt),
+    ];
+    if (params.documentTypeId)
+      conditions.push(eq(documentsTable.documentTypeId, params.documentTypeId));
+
+    return paginatedList(and(...conditions), params.page, params.limit);
+  },
+
+  // A consultant sees only uploaded documents (a pending row has no file
+  // behind it) and only for students actively assigned to them.
+  listForConsultant: async (consultantId: string, params: DocumentQuery) => {
+    const conditions = [
+      eq(documentsTable.studentId, params.studentId),
+      eq(documentsTable.status, "uploaded"),
+      isNull(documentsTable.deletedAt),
+      ownedByAssignedStudent(consultantId),
+    ];
+    if (params.documentTypeId)
+      conditions.push(eq(documentsTable.documentTypeId, params.documentTypeId));
+
+    return paginatedList(and(...conditions), params.page, params.limit);
+  },
+
+  // Admin sees everything for a student, pending rows included.
+  list: async (params: DocumentQuery) => {
+    const conditions = [
+      eq(documentsTable.studentId, params.studentId),
+      isNull(documentsTable.deletedAt),
+    ];
+    if (params.documentTypeId) {
+      conditions.push(eq(documentsTable.documentTypeId, params.documentTypeId));
+    }
+
+    return paginatedList(and(...conditions), params.page, params.limit);
+  },
+
+  getDownloadUrlForStudent: async (studentId: string, id: string) => {
+    const document = await db.query.documentsTable.findFirst({
+      where: and(
+        eq(documentsTable.id, id),
+        eq(documentsTable.studentId, studentId),
+        eq(documentsTable.status, "uploaded"),
+        isNull(documentsTable.deletedAt),
+      ),
+      columns: { documentKey: true, documentName: true },
+    });
+
+    if (!document) {
+      throw createHttpError(404, "Document not found.");
+    }
+
+    const url = await storage.getDownloadUrl(
+      document.documentKey,
+      document.documentName,
+    );
+    return { url };
+  },
+
+  getDownloadUrlForConsultant: async (consultantId: string, id: string) => {
+    const document = await db.query.documentsTable.findFirst({
+      where: and(
+        eq(documentsTable.id, id),
+        eq(documentsTable.status, "uploaded"),
+        isNull(documentsTable.deletedAt),
+        ownedByAssignedStudent(consultantId),
+      ),
+      columns: { documentKey: true, documentName: true },
+    });
+
+    if (!document) {
+      throw createHttpError(404, "Document not found.");
+    }
+
+    const url = await storage.getDownloadUrl(
+      document.documentKey,
+      document.documentName,
+    );
+    return { url };
+  },
+
+  getDownloadUrl: async (id: string) => {
+    const document = await db.query.documentsTable.findFirst({
+      where: and(
+        eq(documentsTable.id, id),
+        eq(documentsTable.status, "uploaded"),
+        isNull(documentsTable.deletedAt),
+      ),
+      columns: { documentKey: true, documentName: true },
+    });
+
+    if (!document) {
+      throw createHttpError(404, "Document not found.");
+    }
+
+    const url = await storage.getDownloadUrl(
+      document.documentKey,
+      document.documentName,
+    );
+    return { url };
+  },
+
+  // Review is the assigned consultant's decision, scoped like every other
+  // consultant query. Only uploaded documents can be reviewed — there is
+  // nothing to look at behind a pending row.
+  reviewByIdForConsultant: async (
+    consultantId: string,
+    id: string,
+    data: ReviewDocumentDTO,
+  ) => {
+    const { document, changed } = await applyReviewStatus(
+      and(
+        eq(documentsTable.id, id),
+        eq(documentsTable.status, "uploaded"),
+        isNull(documentsTable.deletedAt),
+        ownedByAssignedStudent(consultantId),
+      ),
+      data.reviewStatus,
+    );
+
+    if (changed) {
+      notifyDocumentReviewed(consultantId, document, data.reviewStatus);
+    }
+
+    return toResponse(document);
+  },
+
+  // Admin reviews any uploaded document — no assignment scope.
+  reviewById: async (adminId: string, id: string, data: ReviewDocumentDTO) => {
+    const { document, changed } = await applyReviewStatus(
+      and(
+        eq(documentsTable.id, id),
+        eq(documentsTable.status, "uploaded"),
+        isNull(documentsTable.deletedAt),
+      ),
+      data.reviewStatus,
+    );
+
+    if (changed) {
+      notifyDocumentReviewed(adminId, document, data.reviewStatus);
+    }
+
+    return toResponse(document);
+  },
+
+  // A student may remove only a document they uploaded themselves (soft
+  // delete). A document a consultant placed in their area is not theirs to
+  // delete — the uploadedById guard makes it a 404 for them. The S3 object is
+  // deliberately kept: the row can be restored, and invisible rows can't be
+  // downloaded anyway.
+  softDeleteByIdForStudent: async (studentId: string, id: string) => {
+    const [document] = await db
+      .update(documentsTable)
+      .set({ deletedAt: new Date() })
+      .where(
+        and(
+          eq(documentsTable.id, id),
+          eq(documentsTable.studentId, studentId),
+          eq(documentsTable.uploadedById, studentId),
+          isNull(documentsTable.deletedAt),
+        ),
+      )
+      .returning();
+
+    if (!document) {
+      throw createHttpError(404, "Document not found.");
+    }
+
+    return toResponse(document);
+  },
+
+  // The currently-assigned consultant may remove any consultant-uploaded
+  // document in their student's area — their own or a previous consultant's,
+  // so document management follows a reassignment. The student's own uploads
+  // stay out of reach: uploadedById === studentId means a self-upload, so
+  // ne(uploadedById, studentId) keeps those 404 for a consultant. (Only
+  // students and consultants upload today, so "not the student's own" is
+  // exactly "a consultant's".) Soft delete; the S3 object is kept.
+  softDeleteByIdForConsultant: async (consultantId: string, id: string) => {
+    const [document] = await db
+      .update(documentsTable)
+      .set({ deletedAt: new Date() })
+      .where(
+        and(
+          eq(documentsTable.id, id),
+          ne(documentsTable.uploadedById, documentsTable.studentId),
+          isNull(documentsTable.deletedAt),
+          ownedByAssignedStudent(consultantId),
+        ),
+      )
+      .returning();
+
+    if (!document) {
+      throw createHttpError(404, "Document not found.");
+    }
+
+    return toResponse(document);
+  },
+
+  softDeleteById: async (id: string) => {
+    const [document] = await db
+      .update(documentsTable)
+      .set({ deletedAt: new Date() })
+      .where(and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt)))
+      .returning();
+
+    if (!document) {
+      throw createHttpError(404, "Document not found.");
+    }
+
+    return toResponse(document);
+  },
+
+  // Hard delete removes the row first, then the S3 object. The order is a
+  // deliberate trade-off: if S3 fails afterwards we leak an orphan object
+  // (harmless, costs cents); the reverse order could leave a live row
+  // pointing at a deleted file, which would break downloads.
+  hardDeleteById: async (id: string) => {
+    const [document] = await db
+      .delete(documentsTable)
+      .where(eq(documentsTable.id, id))
+      .returning();
+
+    if (!document) {
+      throw createHttpError(404, "Document not found.");
+    }
+
+    await storage.deleteObject(document.documentKey);
+
+    return toResponse(document);
+  },
+};

@@ -1,0 +1,19 @@
+services:
+  db:
+    image: postgres:18.4-alpine3.23
+    container_name: postgres-db
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: localdev
+    ports:
+      - 9002:5432
+    volumes:
+      - ./postgres-data:/var/lib/postgresql
+
+  redis:
+    image: valkey/valkey:8
+    ports:
+      - "6379:6379"
+volumes:
+  postgres-data:
