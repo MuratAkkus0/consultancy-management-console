@@ -17,6 +17,10 @@ export default defineConfig({
       ".paperclip/**",
       ".paperclip-repositories/**",
     ],
+    // The *.db.spec.ts files share one Postgres and each migrates and
+    // TRUNCATEs it, so they must not run in parallel. CI has no database and
+    // keeps parallel files.
+    fileParallelism: !process.env.TEST_DATABASE_URL,
     coverage: {
       provider: "v8",
       // Only TypeScript sources count; this keeps JSON snapshots, SQL and

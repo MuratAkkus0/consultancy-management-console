@@ -10,6 +10,10 @@ import {
   startS3DeletionWorker,
   stopS3DeletionWorker,
 } from "./modules/documents/s3_deletion_worker.scheduler.js";
+import {
+  startPendingUploadCleanup,
+  stopPendingUploadCleanup,
+} from "./modules/documents/pending_upload_cleanup.scheduler.js";
 
 // Node would crash on these anyway; logging first puts the cause in the
 // journal as JSON next to everything else. systemd restarts the service.
@@ -40,6 +44,12 @@ server.listen(PORT, () => {
   if (config.s3DeletionWorker.enabled) {
     startS3DeletionWorker({ intervalMs: config.s3DeletionWorker.intervalMs });
   }
+
+  if (config.pendingUploadCleanup.enabled) {
+    startPendingUploadCleanup({
+      intervalMs: config.pendingUploadCleanup.intervalMs,
+    });
+  }
 });
 
 let shuttingDown = false;
@@ -58,9 +68,12 @@ const shutdown = async (signal: NodeJS.Signals) => {
   }, SHUTDOWN_TIMEOUT_MS).unref();
 
   try {
-    // Stop scheduling and let an in-flight deletion run finish first, while
-    // the DB pool is still open.
-    await stopS3DeletionWorker({ timeoutMs: WORKER_STOP_TIMEOUT_MS });
+    // Stop scheduling and let in-flight worker runs finish first, while the
+    // DB pool is still open.
+    await Promise.all([
+      stopS3DeletionWorker({ timeoutMs: WORKER_STOP_TIMEOUT_MS }),
+      stopPendingUploadCleanup({ timeoutMs: WORKER_STOP_TIMEOUT_MS }),
+    ]);
 
     // Disconnects socket clients and closes the HTTP server: no new
     // connections, in-flight requests complete.
