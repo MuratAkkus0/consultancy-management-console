@@ -1,8 +1,4 @@
-import express, {
-  type Request,
-  type Response,
-  type NextFunction,
-} from "express";
+import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { auth } from "./lib/auth.js";
@@ -37,6 +33,7 @@ import {
   sensitiveAuthLimiters,
 } from "./middleware/rate-limit.middleware.js";
 import { requestLogger } from "./middleware/request-logger.middleware.js";
+import { errorHandler } from "./middleware/error-handler.middleware.js";
 
 const app = express();
 
@@ -162,27 +159,6 @@ app.use((_req, res) => {
   res.status(404).json({ error: "Not found" });
 });
 
-// Error Handler
-app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
-  const status = createHttpError.isHttpError(err) ? err.status : 500;
-
-  if (status >= 500) {
-    // pino-http writes this, stack included, on the request's completion line.
-    res.err = err instanceof Error ? err : new Error(String(err));
-  }
-
-  if (res.headersSent) return;
-
-  if (createHttpError.isHttpError(err) && err.expose) {
-    const issues: unknown = err.issues;
-    return res.status(status).json({
-      error: err.message,
-      ...(issues ? { issues } : {}),
-    });
-  }
-
-  // The id is what a user can report back to find this exact failure in the log.
-  res.status(status).json({ error: "Internal server error", requestId: req.id });
-});
+app.use(errorHandler);
 
 export { app };

@@ -108,12 +108,12 @@ export const auth = betterAuth({
     },
   },
   onAPIError: {
+    // better-call catches a rethrown APIError (bad password, inactive account)
+    // and answers with its own status; only unexpected errors escape to the
+    // express error handler, which logs them with a request id. An onError
+    // hook would never run alongside throw, so the 4xx log line is the
+    // request logger's warn-level completion line.
     throw: true,
-    // Most of these are client mistakes (bad password, expired link); real
-    // failures still reach the express error handler through the rethrow.
-    onError: (error) => {
-      log.warn({ err: error }, "auth api error");
-    },
     errorURL: "/auth/error",
     customizeDefaultErrorPage: {
       colors: {
