@@ -25,6 +25,14 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
+      # github.sha is NOT the deployed code on workflow_dispatch: it is the head
+      # of the branch the workflow runs from, whatever 'ref' says. Naming the
+      # release after it would extract older code into the live release's
+      # directory and leave rollback pointing at that same, overwritten dir.
+      - name: Resolve release SHA
+        id: release
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -102,7 +110,7 @@ jobs:
       - name: Upload release bundle
         env:
           APP_ROOT: ${{ vars.VPS_APP_ROOT }}
-          SHA: ${{ github.sha }}
+          SHA: ${{ steps.release.outputs.sha }}
         run: |
           set -euo pipefail
           scp release.tgz "vps:/tmp/release-$SHA.tgz"
@@ -115,7 +123,7 @@ jobs:
 
       - name: Activate release
         env:
-          SHA: ${{ github.sha }}
+          SHA: ${{ steps.release.outputs.sha }}
         run: |
           set -euo pipefail
           # 'bash -s' streams the script from this repo, so the server never
