@@ -17,7 +17,10 @@ const s3Client = new S3Client({
   credentials: config.s3.credentials,
 });
 
-export const URL_TTL_SECONDS = 300;
+// Lifetime of every presigned URL and POST policy. A POST policy cannot be
+// revoked, so it stays usable for this long even after confirm; keep it short
+// (AKK-178 F1). Downloads re-check the stored ETag anyway.
+export const URL_TTL_SECONDS = 120;
 
 export type HeadObjectResult =
   | { exists: false }
@@ -26,6 +29,7 @@ export type HeadObjectResult =
       contentLength: number | undefined;
       contentType: string | undefined;
       serverSideEncryption: string | undefined;
+      etag: string | undefined;
     };
 
 // Form fields of the presigned POST. Each one is pinned in the policy, so the
@@ -38,7 +42,10 @@ const uploadFields = (contentType: string): Record<string, string> => ({
     : {}),
 });
 
-export interface UploadPost { url: string; fields: Record<string, string> }
+export interface UploadPost {
+  url: string;
+  fields: Record<string, string>;
+}
 
 export interface UploadTarget {
   // Presigned POST: S3 itself enforces size, Content-Type and SSE. There is
@@ -104,6 +111,7 @@ export const storage = {
         contentLength: head.ContentLength,
         contentType: head.ContentType,
         serverSideEncryption: head.ServerSideEncryption,
+        etag: head.ETag,
       };
     } catch (err) {
       if (err instanceof NotFound) return { exists: false };

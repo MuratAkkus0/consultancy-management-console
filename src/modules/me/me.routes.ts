@@ -414,6 +414,10 @@ registerRoute({
     200: { description: "{ url } — expires in a few minutes" },
     404: { description: "Document not found" },
     403: { description: "Student role required" },
+    409: {
+      description:
+        "The stored file changed after it was confirmed; the download is refused and the file must be uploaded again",
+    },
     ...AUTH_ERRORS,
   },
 });

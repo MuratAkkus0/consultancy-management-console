@@ -1,7 +1,9 @@
-// Confirm-upload validation (AKK-138/1). S3 goes through aws-sdk-client-mock,
-// the database is a small stand-in for the drizzle calls confirm makes.
+// Confirm-upload validation (AKK-138/1) and the confirmed-object pin on
+// download (AKK-178 F1/F3). S3 goes through aws-sdk-client-mock, the database
+// is a small stand-in for the drizzle calls the service makes.
 import {
   DeleteObjectCommand,
+  GetObjectCommand,
   HeadObjectCommand,
   NotFound,
   S3Client,
@@ -25,6 +27,8 @@ const pendingDocument = () => ({
   documentKey: KEY,
   mimeType: "application/pdf",
   sizeBytes: 2048,
+  storedEtag: null as string | null,
+  integrityFailedAt: null as Date | null,
   createdAt: new Date(0),
   updatedAt: new Date(0),
   deletedAt: null as Date | null,
@@ -33,6 +37,8 @@ const pendingDocument = () => ({
 const db = vi.hoisted(() => ({
   row: undefined as Record<string, unknown> | undefined,
   updates: [] as Record<string, unknown>[],
+  inserts: [] as Record<string, unknown>[],
+  insertFails: false,
 }));
 
 vi.mock("../../db/index.js", async (importOriginal) => {
@@ -48,6 +54,15 @@ vi.mock("../../db/index.js", async (importOriginal) => {
       return { where };
     },
   });
+  const insert = () => ({
+    values: (values: Record<string, unknown>) => ({
+      onConflictDoUpdate: () => {
+        if (db.insertFails) return Promise.reject(new Error("db down"));
+        db.inserts.push(values);
+        return Promise.resolve([]);
+      },
+    }),
+  });
   return {
     ...actual,
     db: {
@@ -55,16 +70,12 @@ vi.mock("../../db/index.js", async (importOriginal) => {
         documentsTable: { findFirst: () => Promise.resolve(db.row) },
       },
       update,
+      insert,
       // Only built into the consultant scope, never awaited.
       select: () => ({ from: () => ({ where: () => ({}) }) }),
     },
   };
 });
-
-const queue = vi.hoisted(() => vi.fn(() => Promise.resolve()));
-vi.mock("../../lib/service-helpers.js", () => ({
-  addS3DocumentsToDeletionQueue: queue,
-}));
 
 const notifyUploaded = vi.hoisted(() => vi.fn());
 vi.mock("./documents.notifications.js", () => ({
@@ -80,13 +91,26 @@ const stored = (over: {
   ContentLength?: number | undefined;
   ContentType?: string | undefined;
   ServerSideEncryption?: "AES256" | "aws:kms" | undefined;
+  ETag?: string;
 }) =>
   s3Mock.on(HeadObjectCommand).resolves({
     ContentLength: 2048,
     ContentType: "application/pdf",
     ServerSideEncryption: "AES256",
+    ETag: CONFIRMED_ETAG,
     ...over,
   });
+
+const CONFIRMED_ETAG = '"etag-confirmed"';
+const REPLACED_ETAG = '"etag-replaced"';
+
+// Delayed re-delete: no earlier than the POST policy's TTL (120 s) + 60 s.
+const expectDelayedDeletionQueued = (from: number) => {
+  expect(db.inserts).toHaveLength(1);
+  const row = db.inserts[0] as { objectKey: string; nextAttemptAt: Date };
+  expect(row.objectKey).toBe(KEY);
+  expect(row.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(from + 180 * 1000);
+};
 
 const confirmPaths = [
   ["student", () => documentsService.confirmUploadForStudent("s1", "d1")],
@@ -116,7 +140,8 @@ beforeEach(() => {
   s3Mock.on(DeleteObjectCommand).resolves({});
   db.row = pendingDocument();
   db.updates = [];
-  queue.mockClear();
+  db.inserts = [];
+  db.insertFails = false;
   notifyUploaded.mockClear();
 });
 
@@ -124,6 +149,7 @@ describe.each(confirmPaths)("confirm upload (%s)", (_role, confirm) => {
   it("rejects an object above 10 MB with 422 and deletes it", async () => {
     db.row = { ...pendingDocument(), sizeBytes: MAX + 1 };
     stored({ ContentLength: MAX + 1 });
+    const before = Date.now();
 
     await expectRejected(confirm);
     const deletes = s3Mock.commandCalls(DeleteObjectCommand);
@@ -131,7 +157,9 @@ describe.each(confirmPaths)("confirm upload (%s)", (_role, confirm) => {
     expect(deletes[0]!.args[0].input).toEqual(
       expect.objectContaining({ Key: KEY }),
     );
-    expect(queue).not.toHaveBeenCalled();
+    // F3: a re-POST with the still-valid policy would leave an orphan under
+    // the soft-deleted row, so the key is deleted again after the window.
+    expectDelayedDeletionQueued(before);
   });
 
   it("rejects a size that differs from the declared sizeBytes", async () => {
@@ -157,7 +185,10 @@ describe.each(confirmPaths)("confirm upload (%s)", (_role, confirm) => {
       expect.objectContaining({ id: "d1", status: "uploaded" }),
     );
     expect(result).not.toHaveProperty("documentKey");
-    expect(db.updates).toEqual([{ status: "uploaded" }]);
+    // F1: the confirmed ETag is pinned on the row.
+    expect(db.updates).toEqual([
+      { status: "uploaded", storedEtag: CONFIRMED_ETAG },
+    ]);
     expect(notifyUploaded).toHaveBeenCalledOnce();
     expect(s3Mock.commandCalls(DeleteObjectCommand)).toHaveLength(0);
   });
@@ -186,20 +217,44 @@ describe("confirm upload (shared rules)", () => {
     await expectRejected(confirm);
   });
 
-  it("queues the object for the deletion worker when the S3 delete fails", async () => {
+  it("leaves the queued deletion to the worker when the S3 delete fails", async () => {
     stored({ ContentLength: MAX + 1 });
     s3Mock.on(DeleteObjectCommand).rejects(new Error("SlowDown"));
+    const before = Date.now();
 
     await expectRejected(confirm);
-    expect(queue).toHaveBeenCalledWith([KEY]);
+    expectDelayedDeletionQueued(before);
   });
 
   it("still answers 422 when both the delete and the queue fail", async () => {
     stored({ ContentType: "image/png" });
     s3Mock.on(DeleteObjectCommand).rejects(new Error("SlowDown"));
-    queue.mockRejectedValueOnce(new Error("db down"));
+    db.insertFails = true;
 
     await expectRejected(confirm);
+  });
+
+  it("keeps the confirm response shape (no key or integrity columns)", async () => {
+    stored({});
+
+    const result = await confirm();
+
+    expect(Object.keys(result).sort()).toEqual(
+      [
+        "createdAt",
+        "deletedAt",
+        "documentName",
+        "documentTypeId",
+        "id",
+        "mimeType",
+        "reviewStatus",
+        "sizeBytes",
+        "status",
+        "studentId",
+        "updatedAt",
+        "uploadedById",
+      ].sort(),
+    );
   });
 
   it("keeps 409 for a missing object and touches nothing", async () => {
@@ -226,5 +281,92 @@ describe("confirm upload (shared rules)", () => {
     db.row = undefined;
 
     await expect(confirm()).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+// AKK-178 F1: a presigned POST stays valid for its TTL after confirm, so the
+// bytes under the key can be replaced. A download must then serve the
+// confirmed object or refuse; it never signs a URL for the replacement.
+const downloadPaths = [
+  ["student", () => documentsService.getDownloadUrlForStudent("s1", "d1")],
+  [
+    "consultant",
+    () => documentsService.getDownloadUrlForConsultant("c1", "d1"),
+  ],
+  ["admin", () => documentsService.getDownloadUrl("d1")],
+] as const;
+
+const confirmedDocument = () => ({
+  ...pendingDocument(),
+  status: "uploaded" as const,
+  storedEtag: CONFIRMED_ETAG,
+});
+
+describe.each(downloadPaths)(
+  "download after confirm (%s)",
+  (_role, download) => {
+    beforeEach(() => {
+      db.row = confirmedDocument();
+    });
+
+    it("refuses with 409 and flags the row when the object was re-uploaded after confirm", async () => {
+      // Re-upload after confirm: S3 now reports a different ETag.
+      stored({ ETag: REPLACED_ETAG, ContentLength: 9999 });
+
+      await expect(download()).rejects.toMatchObject({
+        status: 409,
+        message:
+          "The stored file no longer matches the confirmed upload. Please upload it again.",
+      });
+      expect(db.updates).toEqual([{ integrityFailedAt: expect.any(Date) }]);
+    });
+
+    it("signs the URL when the stored object is still the confirmed one", async () => {
+      stored({});
+
+      const { url } = await download();
+
+      expect(url).toContain(encodeURIComponent(KEY).replace(/%2F/g, "/"));
+      expect(url).toContain("X-Amz-Signature=");
+      expect(s3Mock.commandCalls(HeadObjectCommand)).toHaveLength(1);
+      expect(db.updates).toEqual([]);
+    });
+
+    it("refuses a flagged row without asking S3", async () => {
+      db.row = { ...confirmedDocument(), integrityFailedAt: new Date(0) };
+
+      await expect(download()).rejects.toMatchObject({ status: 409 });
+      expect(s3Mock.commandCalls(HeadObjectCommand)).toHaveLength(0);
+    });
+  },
+);
+
+describe("download after confirm (shared rules)", () => {
+  const download = () => documentsService.getDownloadUrl("d1");
+
+  it("returns 404 when the confirmed object is gone", async () => {
+    db.row = confirmedDocument();
+    s3Mock
+      .on(HeadObjectCommand)
+      .rejects(new NotFound({ message: "NotFound", $metadata: {} }));
+
+    await expect(download()).rejects.toMatchObject({ status: 404 });
+    expect(db.updates).toEqual([]);
+  });
+
+  it("still serves a row confirmed before the ETag was recorded", async () => {
+    // Its upload window closed long ago, so nobody could have replaced it.
+    db.row = { ...confirmedDocument(), storedEtag: null };
+
+    await expect(download()).resolves.toHaveProperty("url");
+    expect(s3Mock.commandCalls(HeadObjectCommand)).toHaveLength(0);
+  });
+
+  it("never sends a GetObject to S3 (the URL is signed locally)", async () => {
+    db.row = confirmedDocument();
+    stored({ ETag: REPLACED_ETAG });
+
+    await expect(download()).rejects.toMatchObject({ status: 409 });
+    expect(s3Mock.commandCalls(GetObjectCommand)).toHaveLength(0);
   });
 });

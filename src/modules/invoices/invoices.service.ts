@@ -2,11 +2,18 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq, gte, isNull, lt, sql, type SQL } from "drizzle-orm";
 import createHttpError from "http-errors";
 import { db, invoicesTable } from "../../db/index.js";
+import { logger } from "../../lib/logger.js";
 import {
   addS3DocumentsToDeletionQueue,
   isUniqueViolation,
 } from "../../lib/service-helpers.js";
 import { storage, URL_TTL_SECONDS } from "../../lib/storage.js";
+import {
+  checkConfirmedObject,
+  discardRejectedUpload,
+  matchesDeclaration,
+  STORED_FILE_CHANGED_MESSAGE,
+} from "../../lib/upload-verification.js";
 import {
   buildInvoiceKey,
   INCOME_NUMBER_CHECK,
@@ -22,11 +29,37 @@ import type {
 } from "./invoices.types.js";
 import { MAX_INVOICE_SIZE_BYTES } from "./invoices.validators.js";
 
-// Strips the storage address (fileKey) before a row leaves the service.
-const toResponse = <T extends { fileKey: string }>(invoice: T) => {
-  const { fileKey: _key, ...rest } = invoice;
+// Strips the storage address (fileKey) and the internal integrity columns
+// before a row leaves the service.
+const toResponse = <
+  T extends {
+    fileKey: string;
+    storedEtag?: string | null;
+    integrityFailedAt?: Date | null;
+  },
+>(
+  invoice: T,
+) => {
+  const {
+    fileKey: _key,
+    storedEtag: _etag,
+    integrityFailedAt: _flag,
+    ...rest
+  } = invoice;
   return rest;
 };
+
+// Column selection for reads that skip toResponse.
+const hiddenColumns = {
+  fileKey: false,
+  storedEtag: false,
+  integrityFailedAt: false,
+} as const;
+
+const REJECTED_UPLOAD_MESSAGE =
+  "The uploaded file does not match the declared size/type. Please upload it again.";
+
+const log = logger.child({ module: "invoices" });
 
 const isDuplicateNumber = (err: unknown) =>
   isUniqueViolation(err) &&
@@ -124,7 +157,8 @@ export const invoicesService = {
     return { invoice: toResponse(invoice), ...upload };
   },
 
-  // Step 2: verified against S3, idempotent.
+  // Step 2: verified against S3, idempotent. Same checks as documents: we
+  // only believe the client after asking S3 what is really stored.
   confirmUpload: async (id: string) => {
     const scope = activeScope(id);
     const invoice = await db.query.invoicesTable.findFirst({ where: scope });
@@ -137,14 +171,29 @@ export const invoicesService = {
       return toResponse(invoice);
     }
 
-    const exists = await storage.objectExists(invoice.fileKey);
-    if (!exists) {
+    const head = await storage.headObject(invoice.fileKey);
+    if (!head.exists) {
       throw createHttpError(409, "The file has not been uploaded yet.");
+    }
+
+    if (!matchesDeclaration(head, invoice, MAX_INVOICE_SIZE_BYTES)) {
+      // The pending row is removed, not soft-deleted: a soft-deleted invoice
+      // would keep its invoice_number reserved forever (global unique), so
+      // the admin could never retry it. Same as recycling an abandoned
+      // upload in create. The row goes first: if the S3 delete then fails we
+      // have an unreachable orphan, never a live row.
+      await db
+        .delete(invoicesTable)
+        .where(and(scope, eq(invoicesTable.uploadStatus, "pending")));
+      await discardRejectedUpload(invoice.fileKey);
+
+      throw createHttpError(422, REJECTED_UPLOAD_MESSAGE);
     }
 
     const [updated] = await db
       .update(invoicesTable)
-      .set({ uploadStatus: "uploaded" })
+      // The ETag pins exactly the bytes checked above (AKK-178 F1).
+      .set({ uploadStatus: "uploaded", storedEtag: head.etag ?? null })
       .where(and(scope, eq(invoicesTable.uploadStatus, "pending")))
       .returning();
 
@@ -183,7 +232,7 @@ export const invoicesService = {
         offset,
         where,
         orderBy: [desc(invoicesTable.invoiceDate), desc(invoicesTable.id)],
-        columns: { fileKey: false },
+        columns: hiddenColumns,
       }),
       db.$count(invoicesTable, where),
       // Totals cover the whole filtered set, not just the current page. Grouped
@@ -206,7 +255,7 @@ export const invoicesService = {
   getById: async (id: string) => {
     const invoice = await db.query.invoicesTable.findFirst({
       where: activeScope(id),
-      columns: { fileKey: false },
+      columns: hiddenColumns,
     });
 
     if (!invoice) {
@@ -223,6 +272,34 @@ export const invoicesService = {
 
     if (invoice?.uploadStatus !== "uploaded") {
       throw notFound();
+    }
+    if (invoice.integrityFailedAt) {
+      throw createHttpError(409, STORED_FILE_CHANGED_MESSAGE);
+    }
+
+    // Serve only the exact object confirm verified (AKK-178 F1).
+    const check = await checkConfirmedObject(
+      invoice.fileKey,
+      invoice.storedEtag,
+    );
+    if (check === "missing") {
+      throw notFound();
+    }
+    if (check === "changed") {
+      await db
+        .update(invoicesTable)
+        .set({ integrityFailedAt: new Date() })
+        .where(
+          and(
+            eq(invoicesTable.id, invoice.id),
+            isNull(invoicesTable.integrityFailedAt),
+          ),
+        );
+      log.error(
+        { invoiceId: invoice.id, objectKey: invoice.fileKey },
+        "stored object changed after confirm; download refused, row flagged",
+      );
+      throw createHttpError(409, STORED_FILE_CHANGED_MESSAGE);
     }
 
     const url = await storage.getDownloadUrl(invoice.fileKey, invoice.fileName);

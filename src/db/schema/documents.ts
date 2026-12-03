@@ -5,6 +5,7 @@ import {
   pgEnum,
   pgTable,
   text,
+  timestamp,
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
@@ -54,6 +55,13 @@ export const documentsTable = pgTable(
     documentKey: text("document_key").notNull().unique(),
     mimeType: text("mime_type").notNull(),
     sizeBytes: integer("size_bytes").notNull(),
+    // ETag of the object confirm verified. A download re-checks it, because a
+    // presigned POST stays usable for its TTL and could replace the bytes
+    // after confirm (AKK-178 F1). Null for rows confirmed before it existed.
+    storedEtag: text("stored_etag"),
+    // Set when a download found a different object than the confirmed one;
+    // such a row is never served again. Internal, not in API responses.
+    integrityFailedAt: timestamp("integrity_failed_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [index("documents_student_id_idx").on(t.studentId)],

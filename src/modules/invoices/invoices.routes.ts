@@ -57,12 +57,16 @@ registerRoute({
   tags: ["Invoices"],
   summary: "Confirm an invoice upload",
   description:
-    "Marks the invoice as uploaded after verifying the object exists in storage. Idempotent.",
+    "Marks the invoice as uploaded after verifying the object exists in storage and matches the declared size and type, is at most 10 MB and is server-side encrypted (a mismatch returns 422, removes the pending invoice and discards the upload). Idempotent.",
   request: { params: uuidParamSchema },
   responses: {
     200: { description: "The confirmed invoice" },
     404: { description: "Invoice not found" },
     409: { description: "The file has not been uploaded yet" },
+    422: {
+      description:
+        "The stored file does not match the declared size/type; the pending invoice is removed and the upload must be started again",
+    },
     ...ADMIN_ERRORS,
   },
 });
@@ -133,6 +137,10 @@ registerRoute({
   responses: {
     200: { description: "{ url } - expires in a few minutes" },
     404: { description: "Invoice not found or not uploaded" },
+    409: {
+      description:
+        "The stored file changed after it was confirmed; the download is refused and the file must be uploaded again",
+    },
     ...ADMIN_ERRORS,
   },
 });

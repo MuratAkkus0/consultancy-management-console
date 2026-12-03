@@ -9,8 +9,13 @@ import {
   users,
 } from "../../db/index.js";
 import { logger } from "../../lib/logger.js";
-import { addS3DocumentsToDeletionQueue } from "../../lib/service-helpers.js";
-import { storage, type HeadObjectResult } from "../../lib/storage.js";
+import { storage } from "../../lib/storage.js";
+import {
+  checkConfirmedObject,
+  discardRejectedUpload,
+  matchesDeclaration,
+  STORED_FILE_CHANGED_MESSAGE,
+} from "../../lib/upload-verification.js";
 import {
   notifyDocumentReviewed,
   notifyDocumentUploaded,
@@ -165,9 +170,23 @@ const paginatedList = async (
   return { data, total };
 };
 
-// Strips the storage address(documentKey) before a row leaves the service.
-const toResponse = <T extends { documentKey: string }>(document: T) => {
-  const { documentKey: _key, ...rest } = document;
+// Strips the storage address (documentKey) and the internal integrity
+// columns before a row leaves the service.
+const toResponse = <
+  T extends {
+    documentKey: string;
+    storedEtag?: string | null;
+    integrityFailedAt?: Date | null;
+  },
+>(
+  document: T,
+) => {
+  const {
+    documentKey: _key,
+    storedEtag: _etag,
+    integrityFailedAt: _flag,
+    ...rest
+  } = document;
   return rest;
 };
 
@@ -176,48 +195,6 @@ const FILE_EXT_BY_MIME = {
   "image/jpeg": "jpg",
   "image/png": "png",
 } as const;
-
-// "image/PNG; foo=bar" -> "image/png". S3 stores the Content-Type the client
-// sent; only the media type itself has to match the declaration.
-const mediaType = (value: string | undefined) =>
-  value?.split(";")[0]?.trim().toLowerCase();
-
-// Defence in depth behind the presigned POST policy: the stored object is the
-// only fact, not the client's declaration. Anything above the limit, or not exactly what was
-// declared, or stored without server-side encryption, is rejected.
-const matchesDeclaration = (
-  head: Extract<HeadObjectResult, { exists: true }>,
-  document: { sizeBytes: number; mimeType: string },
-) =>
-  head.contentLength !== undefined &&
-  head.contentLength <= MAX_DOCUMENT_SIZE_BYTES &&
-  head.contentLength === document.sizeBytes &&
-  mediaType(head.contentType) === mediaType(document.mimeType) &&
-  Boolean(head.serverSideEncryption);
-
-// Drop the stored object right away; if S3 fails, the deletion worker
-// (s3_deletion_queues) retries it. With bucket versioning on, either path only
-// adds a delete marker; purging old versions is a bucket lifecycle concern.
-const discardObject = async (documentKey: string) => {
-  try {
-    await storage.deleteObject(documentKey);
-  } catch (err) {
-    log.warn(
-      { objectKey: documentKey, err },
-      "rejected upload: s3 delete failed, queueing",
-    );
-    try {
-      await addS3DocumentsToDeletionQueue([documentKey]);
-    } catch (queueErr) {
-      // The row is already soft-deleted, so the object is unreachable; this
-      // only leaves an orphan for manual cleanup.
-      log.error(
-        { objectKey: documentKey, err: queueErr },
-        "rejected upload: could not queue s3 deletion",
-      );
-    }
-  }
-};
 
 // Step 2 of the upload flow, shared by every role. `scope` carries the role's
 // access rule; everything else is identical. We only believe the client after
@@ -241,7 +218,7 @@ const confirmUpload = async (scope: SQL | undefined) => {
     throw createHttpError(409, "The file has not been uploaded yet.");
   }
 
-  if (!matchesDeclaration(head, document)) {
+  if (!matchesDeclaration(head, document, MAX_DOCUMENT_SIZE_BYTES)) {
     // Soft-delete the pending row (the status enum has no "rejected" value),
     // so the client starts a fresh upload. The row goes first: if the S3
     // delete then fails we have an unreachable orphan, never a live row.
@@ -249,7 +226,7 @@ const confirmUpload = async (scope: SQL | undefined) => {
       .update(documentsTable)
       .set({ deletedAt: new Date() })
       .where(and(scope, eq(documentsTable.status, "pending")));
-    await discardObject(document.documentKey);
+    await discardRejectedUpload(document.documentKey);
 
     throw createHttpError(
       422,
@@ -259,7 +236,8 @@ const confirmUpload = async (scope: SQL | undefined) => {
 
   const [updated] = await db
     .update(documentsTable)
-    .set({ status: "uploaded" })
+    // The ETag pins exactly the bytes checked above (AKK-178 F1).
+    .set({ status: "uploaded", storedEtag: head.etag ?? null })
     .where(and(scope, eq(documentsTable.status, "pending")))
     .returning();
 
@@ -271,6 +249,66 @@ const confirmUpload = async (scope: SQL | undefined) => {
   notifyDocumentUploaded(updated);
 
   return toResponse(updated);
+};
+
+const downloadColumns = {
+  id: true,
+  documentKey: true,
+  documentName: true,
+  storedEtag: true,
+  integrityFailedAt: true,
+} as const;
+
+// Hands out a download URL only for the exact object confirm verified. If the
+// bytes under the key were replaced after confirm (a presigned POST stays
+// usable for its TTL), the row is flagged and never served again.
+const signDownload = async (
+  document:
+    | {
+        id: string;
+        documentKey: string;
+        documentName: string;
+        storedEtag: string | null;
+        integrityFailedAt: Date | null;
+      }
+    | undefined,
+) => {
+  if (!document) {
+    throw createHttpError(404, "Document not found.");
+  }
+  if (document.integrityFailedAt) {
+    throw createHttpError(409, STORED_FILE_CHANGED_MESSAGE);
+  }
+
+  const check = await checkConfirmedObject(
+    document.documentKey,
+    document.storedEtag,
+  );
+  if (check === "missing") {
+    throw createHttpError(404, "Document not found.");
+  }
+  if (check === "changed") {
+    await db
+      .update(documentsTable)
+      .set({ integrityFailedAt: new Date() })
+      .where(
+        and(
+          eq(documentsTable.id, document.id),
+          isNull(documentsTable.integrityFailedAt),
+        ),
+      );
+    log.error(
+      { documentId: document.id, objectKey: document.documentKey },
+      "stored object changed after confirm; download refused, row flagged",
+    );
+    throw createHttpError(409, STORED_FILE_CHANGED_MESSAGE);
+  }
+
+  const url = await storage.getDownloadUrl(
+    document.documentKey,
+    document.documentName,
+  );
+  return { url };
 };
 
 export const documentsService = {
@@ -443,18 +481,10 @@ export const documentsService = {
         eq(documentsTable.status, "uploaded"),
         isNull(documentsTable.deletedAt),
       ),
-      columns: { documentKey: true, documentName: true },
+      columns: downloadColumns,
     });
 
-    if (!document) {
-      throw createHttpError(404, "Document not found.");
-    }
-
-    const url = await storage.getDownloadUrl(
-      document.documentKey,
-      document.documentName,
-    );
-    return { url };
+    return signDownload(document);
   },
 
   getDownloadUrlForConsultant: async (consultantId: string, id: string) => {
@@ -465,18 +495,10 @@ export const documentsService = {
         isNull(documentsTable.deletedAt),
         ownedByAssignedStudent(consultantId),
       ),
-      columns: { documentKey: true, documentName: true },
+      columns: downloadColumns,
     });
 
-    if (!document) {
-      throw createHttpError(404, "Document not found.");
-    }
-
-    const url = await storage.getDownloadUrl(
-      document.documentKey,
-      document.documentName,
-    );
-    return { url };
+    return signDownload(document);
   },
 
   getDownloadUrl: async (id: string) => {
@@ -486,18 +508,10 @@ export const documentsService = {
         eq(documentsTable.status, "uploaded"),
         isNull(documentsTable.deletedAt),
       ),
-      columns: { documentKey: true, documentName: true },
+      columns: downloadColumns,
     });
 
-    if (!document) {
-      throw createHttpError(404, "Document not found.");
-    }
-
-    const url = await storage.getDownloadUrl(
-      document.documentKey,
-      document.documentName,
-    );
-    return { url };
+    return signDownload(document);
   },
 
   // Review is the assigned consultant's decision, scoped like every other
