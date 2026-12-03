@@ -28,7 +28,7 @@ User units live in `~/.config/systemd/user/`. Use `systemctl --user ...` and
 
 | File | Source | Holds |
 |---|---|---|
-| `~/apps/consultancy-backend/shared/.env` | GitHub secret `VPS_ENV_FILE`, rewritten on every deploy | app settings, auth secret, AWS, SMTP |
+| `~/apps/consultancy-backend/shared/.env` | GitHub secret `VPS_ENV_FILE` plus the SMTP block (see below), rewritten on every deploy | app settings, auth secret, AWS, SMTP |
 | `~/apps/consultancy-infra/.env` | generated once by `deploy/infra/install.sh` | `POSTGRES_PASSWORD`, `VALKEY_PASSWORD` |
 | `~/apps/consultancy-infra/app.env` | written by `deploy/infra/install.sh` from the file above | `DATABASE_URL`, `AWS_REDIS_URL` |
 | `~/apps/consultancy-infra/backup-s3.env` | placed by hand once (see *Off-host copy*); `install.sh` refuses to run without it | backup IAM user key, `BACKUP_S3_BUCKET`, `BACKUP_S3_REGION`, `BACKUP_S3_PREFIX` |
@@ -49,6 +49,7 @@ leave the host. All four files are mode 600. Never print them.
 | `VPS_KNOWN_HOSTS` | variable (optional, recommended) | the server's `[host]:2003 ssh-ed25519 ...` line; without it the workflow trusts `ssh-keyscan` |
 | `PUBLIC_WEB_HOST` / `PUBLIC_API_HOST` | variables | the app. and api. host names |
 | `VPS_ENV_FILE` | secret | the app `.env`; `APP_PORT` (default 3001; the deploy reads it for the health check and the Caddy upstream), no `DATABASE_URL`/`AWS_REDIS_URL` needed |
+| `SMTP_USER` / `SMTP_PASS` | secrets (optional) | Brevo SMTP login and SMTP key. When both are set, the deploy appends `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=587`, `SMTP_SECURE=false`, `SMTP_FROM=no-reply@akkusstudio.com` and the two secrets to `shared/.env`, replacing any `SMTP_*` lines from `VPS_ENV_FILE`. With either one missing, email stays disabled and the app still boots. Values may only contain `A-Z a-z 0-9 @ . _ + = / : -`. |
 | `VPS_APP_ROOT` | variable | **no longer used**, may be deleted; the path is fixed to `apps/consultancy-backend` |
 
 ## First-time provisioning (in this order)
