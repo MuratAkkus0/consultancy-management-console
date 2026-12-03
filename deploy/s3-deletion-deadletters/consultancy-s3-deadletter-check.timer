@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly dead-letter check of the S3 deletion queue
+
+[Timer]
+OnCalendar=hourly
+# A host that was down at the full hour still runs the check on boot.
+Persistent=true
+RandomizedDelaySec=5m
+
+[Install]
+WantedBy=timers.target

@@ -18,6 +18,7 @@ postgres-data
 .DS_Store
 
 *.md
+!docs/**/*.md
 # Local tooling
 graphify-out/
 .claude/

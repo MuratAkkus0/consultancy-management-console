@@ -1,0 +1,23 @@
+[Unit]
+Description=Count dead-lettered rows in the S3 deletion queue (GDPR erasure)
+After=network-online.target postgresql.service
+Wants=network-online.target
+# Nothing watches a oneshot unit. A non-zero exit (3 = dead letters found,
+# 2 = query failed, 1 = invalid .env or crash) fails the unit and fires this.
+OnFailure=consultancy-s3-deadletter-alert.service
+
+[Service]
+Type=oneshot
+User=deploy
+Group=deploy
+WorkingDirectory=/srv/consultancy-backend/current
+EnvironmentFile=/srv/consultancy-backend/shared/.env
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+
+# Follows the 'current' symlink, so a deploy or rollback switches the check
+# together with the app. Logs one JSON line, a count only, to journald.
+ExecStart=/usr/bin/node /srv/consultancy-backend/current/dist/jobs/check-s3-deletion-deadletters.js
+TimeoutStartSec=2min

@@ -1,0 +1,10 @@
+[Unit]
+Description=Record that the S3 deletion dead-letter check failed
+
+[Service]
+Type=oneshot
+# Same signal path as consultancy-backup-failed.service: no notification
+# channel exists on this host yet. Replace with a real one (mail, Telegram,
+# healthchecks.io ping) once it does. Only a timestamp is written, no data;
+# the exit code and the count are in journald.
+ExecStart=/bin/sh -c 'date -u +"%%Y-%%m-%%dT%%H:%%M:%%SZ s3 deletion dead-letter check FAILED (journalctl -u consultancy-s3-deadletter-check.service)" >> /var/log/consultancy-s3-deadletter-alerts.log'

@@ -3,12 +3,11 @@ import { db } from "../../db/db.js";
 import { s3DeletionQueuesTable } from "../../db/schema/s3_deletion_queues.js";
 import { storage } from "../../lib/storage.js";
 import { logger } from "../../lib/logger.js";
+import { MAX_ATTEMPTS } from "./s3_deletion_queue.constants.js";
+
+export { MAX_ATTEMPTS };
 
 const log = logger.child({ module: "s3-deletion-worker" });
-
-// A row that reaches this many failed attempts is no longer claimed: it stays
-// in the table as a dead letter for manual follow-up.
-export const MAX_ATTEMPTS = 5;
 const BASE_DELAY_MS = 1000 * 60;
 const LEASE_MS = BASE_DELAY_MS * 5;
 const BATCH = 50;
