@@ -20,7 +20,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
+    # Public host names of this installation (repository variables, not
+    # secrets). remote-release.sh renders them into the Caddy site file and
+    # health-checks the API host.
+    env:
+      WEB_HOST: ${{ vars.PUBLIC_WEB_HOST }}
+      API_HOST: ${{ vars.PUBLIC_API_HOST }}
+
     steps:
+      # Fail before anything touches the server.
+      - name: Check deploy variables
+        run: |
+          set -euo pipefail
+          test -n "$WEB_HOST" || { echo "PUBLIC_WEB_HOST variable is not set" >&2; exit 1; }
+          test -n "$API_HOST" || { echo "PUBLIC_API_HOST variable is not set" >&2; exit 1; }
+          # Same check as is_hostname in deploy/remote-release.sh. It must run
+          # here too: ssh joins its arguments into one string that the remote
+          # shell parses before remote-release.sh can validate anything.
+          re='^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$'
+          for host in "$WEB_HOST" "$API_HOST"; do
+            [[ "$host" =~ $re ]] || { echo "PUBLIC_WEB_HOST / PUBLIC_API_HOST must be bare host names." >&2; exit 1; }
+          done
+          test "$WEB_HOST" != "$API_HOST" || { echo "PUBLIC_WEB_HOST and PUBLIC_API_HOST must differ." >&2; exit 1; }
+
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.ref }}
@@ -127,8 +149,8 @@ jobs:
         run: |
           set -euo pipefail
           # 'bash -s' streams the script from this repo, so the server never
-          # holds a stale copy of it.
-          ssh vps 'bash -s' -- "$SHA" < deploy/remote-release.sh
+          # holds a stale copy of it. The script validates both host names.
+          ssh vps 'bash -s' -- "$SHA" "$WEB_HOST" "$API_HOST" < deploy/remote-release.sh
 
       - name: Remove SSH credentials
         if: always()
