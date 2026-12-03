@@ -48,6 +48,10 @@ export const invoicesTable = pgTable(
     uploadStatus: invoiceUploadStatusEnum("upload_status")
       .notNull()
       .default("pending"),
+    // Same integrity pin as documents.storedEtag / integrityFailedAt
+    // (AKK-178 F1): set at confirm, re-checked on every download.
+    storedEtag: text("stored_etag"),
+    integrityFailedAt: timestamp("integrity_failed_at", { withTimezone: true }),
     // Admin who created the record. Kept for audit; the FK has no cascade, so
     // it blocks hard-deleting that user rather than dropping the invoice.
     createdById: uuid("created_by_id").references(() => users.id),

@@ -71,10 +71,11 @@ describe("storage.getUploadUrl presigned POST", () => {
     expect(upload.fields).not.toHaveProperty(
       "x-amz-server-side-encryption-aws-kms-key-id",
     );
-    // Expires = URL_TTL_SECONDS (300 s).
+    // Expires = URL_TTL_SECONDS (120 s, lowered from 300 s in AKK-178 F1:
+    // a POST policy cannot be revoked after confirm).
     const ttl = new Date(policy.expiration).getTime() - before;
-    expect(ttl).toBeGreaterThan(290_000);
-    expect(ttl).toBeLessThanOrEqual(301_000);
+    expect(ttl).toBeGreaterThan(110_000);
+    expect(ttl).toBeLessThanOrEqual(121_000);
   });
 
   it("uses the caller's size limit", async () => {
@@ -133,6 +134,7 @@ describe("storage.headObject", () => {
       ContentLength: 1234,
       ContentType: "application/pdf",
       ServerSideEncryption: "AES256",
+      ETag: '"abc123"',
     });
 
     await expect(storage.headObject("k")).resolves.toEqual({
@@ -140,6 +142,7 @@ describe("storage.headObject", () => {
       contentLength: 1234,
       contentType: "application/pdf",
       serverSideEncryption: "AES256",
+      etag: '"abc123"',
     });
     expect(s3Mock.commandCalls(HeadObjectCommand)[0]!.args[0].input).toEqual(
       expect.objectContaining({ Key: "k" }),
