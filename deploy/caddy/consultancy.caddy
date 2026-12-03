@@ -1,18 +1,23 @@
-# Template. deploy/remote-release.sh renders it before installing it:
+# Template. deploy/remote-release.sh renders it and installs it as
+# /etc/caddy/sites/otto/consultancy.caddy (imported by the main Caddyfile):
 #   __WEB_HOST__  the web app host   (GitHub variable PUBLIC_WEB_HOST)
 #   __API_HOST__  the API host       (GitHub variable PUBLIC_API_HOST)
 # Do not edit the installed copy by hand; the next deploy overwrites it.
+#
+# Upstreams are loopback only (docs/runbooks/vps-deploy.md):
+#   127.0.0.1:3001  backend   (consultancy-backend.service, APP_PORT)
+#   127.0.0.1:3010  frontend  (consultancy-frontend.service, PORT)
 
 __WEB_HOST__ {
 	# The session cookie lives on the web host, so the socket handshake has to
 	# leave from that origin too (see the frontend's hooks/useSocket.ts). Send
 	# it straight to the backend: Next.js rewrites cannot carry a WebSocket.
 	handle /socket.io/* {
-		reverse_proxy :3001
+		reverse_proxy 127.0.0.1:3001
 	}
 
 	handle {
-		reverse_proxy :3000
+		reverse_proxy 127.0.0.1:3010
 	}
 
 	handle_errors {
@@ -21,7 +26,7 @@ __WEB_HOST__ {
 }
 
 __API_HOST__ {
-	reverse_proxy :3001
+	reverse_proxy 127.0.0.1:3001
 
 	handle_errors {
 		respond "{err.status_code} {err.status_text}"

@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+#
+# Daily local backup of the consultancy production database. Runs as
+# otto_agent from consultancy-backup.service (a systemd user unit), and once
+# more before every migration from deploy/remote-release.sh.
+#
+# Local only: the dumps sit on the same disk as the database, so they cover a
+# bad migration or a deleted row, not a lost server. The off-host copy (the
+# former age + rclone/B2 job) is a follow-up that needs its own authorization;
+# see docs/runbooks/vps-deploy.md.
+#
+# NEVER use 'set -x' here.
+set -euo pipefail
+
+CONTAINER="consultancy-postgres"
+DB_NAME="consultancy"
+DB_USER="consultancy"
+BACKUP_DIR="${CONSULTANCY_BACKUP_DIR:-$HOME/backups/consultancy}"
+KEEP_DAYS=14
+
+# Dumps hold personal data: nothing here is readable by anyone else.
+umask 077
+mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
+
+log() { echo "[$(date -u +%H:%M:%S)] $*"; }
+
+STAMP="$(date -u +%Y-%m-%dT%H-%M-%SZ)"
+OUT="$BACKUP_DIR/consultancy-$STAMP.dump"
+TMP="$OUT.partial"
+trap 'rm -f "$TMP"' EXIT
+
+state="$(docker inspect -f '{{.State.Health.Status}}' "$CONTAINER" 2>/dev/null || true)"
+if [ "$state" != "healthy" ]; then
+  echo "$CONTAINER is not healthy (state: '${state:-missing}')." >&2
+  exit 1
+fi
+
+log "dumping $DB_NAME"
+# Over the container's local socket, so no password is needed or passed.
+# Written to .partial first: only a complete, verified dump gets the real name.
+docker exec "$CONTAINER" pg_dump -U "$DB_USER" -d "$DB_NAME" -Fc > "$TMP"
+
+# A dump that pg_restore cannot list is not a backup.
+log "verifying archive"
+docker exec -i "$CONTAINER" pg_restore --list < "$TMP" > /dev/null
+[ -s "$TMP" ] || { echo "dump is empty" >&2; exit 1; }
+
+mv "$TMP" "$OUT"
+log "wrote $(basename "$OUT") ($(du -h "$OUT" | cut -f1))"
+
+# --- prune ------------------------------------------------------------------
+# -mtime +N matches files at least N+1 full days old, so this keeps 14 days.
+# It only ever runs after a verified new dump, so it cannot empty the folder.
+log "pruning dumps older than ${KEEP_DAYS}d"
+find "$BACKUP_DIR" -maxdepth 1 -type f -name 'consultancy-*.dump' \
+  -mtime +"$((KEEP_DAYS - 1))" -print -delete | sed 's/^/  removed /'
+find "$BACKUP_DIR" -maxdepth 1 -type f -name 'consultancy-*.dump.partial' \
+  -mmin +60 -delete
+
+log "backup ok: $(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'consultancy-*.dump' | wc -l | tr -d ' ') dumps kept"

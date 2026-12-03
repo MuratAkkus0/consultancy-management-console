@@ -1,5 +1,6 @@
+# systemd USER unit for otto_agent. Installed by deploy/infra/install.sh.
 [Unit]
-Description=Nightly encrypted offsite backup
+Description=Daily local backup of the consultancy database
 
 [Timer]
 OnCalendar=*-*-* 03:30:00

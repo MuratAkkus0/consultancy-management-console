@@ -1,0 +1,11 @@
+# systemd USER unit for otto_agent. Installed by deploy/infra/install.sh.
+[Unit]
+Description=Record that the backup failed
+
+[Service]
+Type=oneshot
+# Replace with a real notification (mail, Telegram, healthchecks.io ping) once
+# a channel exists. Until then the marker file is what the daily 07:45 health
+# check reads: ~/.local/state/consultancy/backup-failures.log
+StateDirectory=consultancy
+ExecStart=/bin/sh -c 'date -u +"%%Y-%%m-%%dT%%H:%%M:%%SZ backup FAILED (journalctl --user -u consultancy-backup.service)" >> "$$STATE_DIRECTORY/backup-failures.log"'

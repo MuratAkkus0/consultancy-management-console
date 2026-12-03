@@ -1,0 +1,22 @@
+# systemd USER unit for otto_agent. Installed by deploy/remote-release.sh.
+[Unit]
+Description=Count dead-lettered rows in the S3 deletion queue (GDPR erasure)
+After=docker.service
+# Nothing watches a oneshot unit. A non-zero exit (3 = dead letters found,
+# 2 = query failed, 1 = invalid .env or crash) fails the unit and fires this.
+OnFailure=consultancy-s3-deadletter-alert.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/apps/consultancy-backend/current
+# Same env files, same order as consultancy-backend.service.
+EnvironmentFile=%h/apps/consultancy-backend/shared/.env
+EnvironmentFile=%h/apps/consultancy-infra/app.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+
+NoNewPrivileges=true
+
+# Follows the 'current' symlink, so a deploy or rollback switches the check
+# together with the app. Logs one JSON line, a count only, to the user journal.
+ExecStart=/usr/bin/env node %h/apps/consultancy-backend/current/dist/jobs/check-s3-deletion-deadletters.js
+TimeoutStartSec=2min

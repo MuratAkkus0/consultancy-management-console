@@ -26,6 +26,9 @@ jobs:
     env:
       WEB_HOST: ${{ vars.PUBLIC_WEB_HOST }}
       API_HOST: ${{ vars.PUBLIC_API_HOST }}
+      # Relative to the deploy user's home (ssh starts there). Must match
+      # APP_ROOT in deploy/remote-release.sh; see docs/runbooks/vps-deploy.md.
+      APP_ROOT: apps/consultancy-backend
 
     steps:
       # Fail before anything touches the server.
@@ -70,7 +73,9 @@ jobs:
         run: |
           set -euo pipefail
           test -f dist/server.js || { echo "dist/server.js missing after build" >&2; exit 1; }
-          tar czf release.tgz dist package.json package-lock.json deploy
+          test -f dist/jobs/migrate.js || { echo "dist/jobs/migrate.js missing after build" >&2; exit 1; }
+          # src/db/migrations: the SQL files dist/jobs/migrate.js applies.
+          tar czf release.tgz dist package.json package-lock.json deploy src/db/migrations
           ls -lh release.tgz
 
       - name: Configure SSH
@@ -79,6 +84,9 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_PORT: ${{ vars.VPS_PORT }}
           VPS_USER: ${{ vars.VPS_USER }}
+          # Optional: the server's known_hosts line(s). Set it to pin the host
+          # key; without it the key is trusted on first use via ssh-keyscan.
+          VPS_KNOWN_HOSTS: ${{ vars.VPS_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
           mkdir -p ~/.ssh
@@ -112,26 +120,38 @@ jobs:
           EOF
           )
 
-          ssh-keyscan -p "$VPS_PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          test -s ~/.ssh/known_hosts || { echo "ssh-keyscan returned nothing" >&2; exit 1; }
+          if [ -n "$VPS_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$VPS_KNOWN_HOSTS" >> ~/.ssh/known_hosts
+          else
+            echo "::warning::VPS_KNOWN_HOSTS is not set; trusting the host key from ssh-keyscan."
+            ssh-keyscan -p "$VPS_PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          fi
+          test -s ~/.ssh/known_hosts || { echo "no known host key for the VPS" >&2; exit 1; }
 
           ssh vps 'echo "ssh reachable as $(whoami)"'
 
       - name: Upload environment file
         env:
           ENV_FILE: ${{ secrets.VPS_ENV_FILE }}
-          APP_ROOT: ${{ vars.VPS_APP_ROOT }}
         run: |
           set -euo pipefail
           test -n "$ENV_FILE" || { echo "VPS_ENV_FILE secret is empty" >&2; exit 1; }
           # Piped through stdin so the value never appears in a command line,
-          # where 'ps' on the runner would expose it.
-          printf '%s\n' "$ENV_FILE" | ssh vps \
-            "umask 077 && cat > '$APP_ROOT/shared/.env' && chmod 640 '$APP_ROOT/shared/.env'"
+          # where 'ps' on the runner would expose it. Written to a temp file and
+          # renamed, so a cut connection never leaves a truncated .env behind.
+          # DATABASE_URL and AWS_REDIS_URL come from ~/apps/consultancy-infra/app.env
+          # on the server, which overrides the same keys here.
+          printf '%s\n' "$ENV_FILE" | ssh vps "
+            set -eu
+            umask 077
+            mkdir -p '$APP_ROOT/shared'
+            cat > '$APP_ROOT/shared/.env.tmp'
+            chmod 600 '$APP_ROOT/shared/.env.tmp'
+            mv '$APP_ROOT/shared/.env.tmp' '$APP_ROOT/shared/.env'
+          "
 
       - name: Upload release bundle
         env:
-          APP_ROOT: ${{ vars.VPS_APP_ROOT }}
           SHA: ${{ steps.release.outputs.sha }}
         run: |
           set -euo pipefail

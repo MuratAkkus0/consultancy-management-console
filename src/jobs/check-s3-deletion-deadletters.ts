@@ -2,7 +2,7 @@
 //
 // Lives under src/ (not scripts/) on purpose: production installs with
 // --omit=dev, so there is no tsx on the server and only compiled dist/ code
-// can run there. The systemd unit in deploy/s3-deletion-deadletters runs:
+// can run there. The systemd user unit in deploy/systemd runs:
 //
 //   node dist/jobs/check-s3-deletion-deadletters.js
 //

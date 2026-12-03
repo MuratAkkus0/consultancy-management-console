@@ -21,13 +21,14 @@ document bytes of a deleted account must be gone **within 30 days**.
 
 ## The alert
 
-`deploy/s3-deletion-deadletters/` holds three systemd units:
+`deploy/systemd/` holds three systemd **user** units for `otto_agent` (see
+`docs/runbooks/vps-deploy.md`):
 
 | Unit | Role |
 |---|---|
 | `consultancy-s3-deadletter-check.timer` | hourly (`Persistent=true`, up to 5 min jitter) |
-| `consultancy-s3-deadletter-check.service` | runs `node dist/jobs/check-s3-deletion-deadletters.js` as `deploy` with the app's `.env` |
-| `consultancy-s3-deadletter-alert.service` | `OnFailure=` target: appends a timestamp line to `/var/log/consultancy-s3-deadletter-alerts.log` |
+| `consultancy-s3-deadletter-check.service` | runs `node dist/jobs/check-s3-deletion-deadletters.js` with the backend's env files |
+| `consultancy-s3-deadletter-alert.service` | `OnFailure=` target: appends a timestamp line to `~/.local/state/consultancy/s3-deadletter-alerts.log` |
 
 The check logs one JSON line to journald with a **count only**. It never logs
 object keys, row ids or error messages, because object keys contain user ids.
@@ -44,34 +45,29 @@ marker-file pattern). **The signal is the failed unit plus the marker file.**
 When a channel exists, replace the `ExecStart` of the alert unit.
 
 **Who checks:** the DevOps owner, in the daily 07:45 system and release health
-check. Until that role has access to this host, the person holding VPS access
-runs the same two commands:
+check, as `otto_agent` on the VPS:
 
 ```bash
-systemctl is-failed consultancy-s3-deadletter-check.service   # "failed" = act
-sudo tail -n 5 /var/log/consultancy-s3-deadletter-alerts.log  # new lines since yesterday = act
+systemctl --user is-failed consultancy-s3-deadletter-check.service    # "failed" = act
+tail -n 5 ~/.local/state/consultancy/s3-deadletter-alerts.log      # new lines since yesterday = act
 ```
 
-### Install (once, after a deploy that contains the check)
+### Install
 
-```bash
-sudo bash /srv/consultancy-backend/current/deploy/s3-deletion-deadletters/install.sh
-```
+No manual step: `deploy/remote-release.sh` installs the three units on every
+backend deploy (only when they changed) and enables the timer once the new
+release is live and healthy.
 
-The script refuses to install if the live release has no
-`dist/jobs/check-s3-deletion-deadletters.js`. It enables the timer and runs the
-check once. Later deploys need no re-install.
-
-Uninstall: `sudo systemctl disable --now consultancy-s3-deadletter-check.timer`,
-then remove the three unit files from `/etc/systemd/system` and run
-`sudo systemctl daemon-reload`.
+Disable: `systemctl --user disable --now consultancy-s3-deadletter-check.timer`.
+The next deploy enables it again; to keep it off, remove the `enable` step from
+`remote-release.sh` in a reviewed change.
 
 ## Triage
 
 All SQL below runs on the VPS against the production database:
 
 ```bash
-sudo -u postgres psql consultancy
+docker exec -it consultancy-postgres psql -U consultancy consultancy
 ```
 
 Read-only queries are safe at any time. The `UPDATE` in "Requeue" changes
@@ -80,12 +76,12 @@ production data and follows the normal production-change authorization.
 **1. What did the check say?**
 
 ```bash
-systemctl status consultancy-s3-deadletter-check.service --no-pager
-journalctl -u consultancy-s3-deadletter-check.service --since -1d -o cat
+systemctl --user status consultancy-s3-deadletter-check.service --no-pager
+journalctl --user -u consultancy-s3-deadletter-check.service --since -1d -o cat
 ```
 
 Exit 2 or 1 means the check is broken, not the queue. Fix the DB connection or
-`.env`, then run `sudo systemctl start consultancy-s3-deadletter-check.service`.
+`.env`, then run `systemctl --user start consultancy-s3-deadletter-check.service`.
 
 **2. Queue overview (counts only):**
 
@@ -135,11 +131,11 @@ The worker claims the rows on its next 60 s tick.
 **5. Verify:**
 
 ```bash
-journalctl -u consultancy-backend.service --since -10min -o cat | grep '"module":"s3-deletion-worker"'
+journalctl --user -u consultancy-backend.service --since -10min -o cat | grep '"module":"s3-deletion-worker"'
 # expect: "s3 deletion queue processed" with "processed":N, and no new
 #         "gave up; row left as dead letter" lines
-sudo systemctl start consultancy-s3-deadletter-check.service
-systemctl is-failed consultancy-s3-deadletter-check.service   # expect "active" or "inactive", not "failed"
+systemctl --user start consultancy-s3-deadletter-check.service
+systemctl --user is-failed consultancy-s3-deadletter-check.service   # expect "active" or "inactive", not "failed"
 ```
 
 Then re-run the query from step 2. Expect `dead_letters = 0`.
@@ -166,8 +162,8 @@ record that the S3 object still has to be deleted.
 ## Kill switch
 
 `S3_DELETION_WORKER_ENABLED=false` in the production `.env`, followed by
-`sudo systemctl restart consultancy-backend.service`, stops the worker. Every
-deploy rewrites `/srv/consultancy-backend/shared/.env` from the `VPS_ENV_FILE`
+`systemctl --user restart consultancy-backend.service`, stops the worker. Every
+deploy rewrites `~/apps/consultancy-backend/shared/.env` from the `VPS_ENV_FILE`
 GitHub secret. A hand edit on the host therefore only lasts until the next
 deploy, so make the same change in the secret. Rows keep queuing and are drained after
 it is re-enabled. The check keeps running and still reports dead letters.
