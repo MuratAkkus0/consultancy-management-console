@@ -75,6 +75,7 @@ router.post(
   "/",
   requireAuth,
   requireRole("consultant", "student"),
+  validateParams(baseMessagesParamsSchema),
   validateBody(sendMessageSchema),
   messagesController.sendMessage,
 );

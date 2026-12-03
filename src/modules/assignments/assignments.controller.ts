@@ -51,6 +51,7 @@ export const assignmentsController = {
             "Student is already assigned to this consultant.",
           ),
         );
+        return;
       }
       next(err);
     }

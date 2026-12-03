@@ -1,0 +1,317 @@
+// Shared service helpers: pg error classification, role assertion, and the
+// account erasure / closure transactions. The DB is the SQL-recording fake, so
+// the tests assert what each statement touches and with which params.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../db/db.js", async () =>
+  (await import("../test/fake-db.js")).fakeDbModule(),
+);
+
+import { fakeDb, type RecordedQuery } from "../test/fake-db.js";
+import type { User } from "../db/types.js";
+
+// Column -> bound value of an UPDATE's SET clause, e.g. { phone: null }.
+const setValues = (q: RecordedQuery): Record<string, unknown> => {
+  const clause = /\bset (.*?) where /.exec(q.sql)?.[1] ?? "";
+  return Object.fromEntries<unknown>(
+    [...clause.matchAll(/"(\w+)" = \$(\d+)/g)].map(
+      ([, col, n]) => [String(col), q.params[Number(n) - 1]] as const,
+    ),
+  );
+};
+
+const {
+  addS3DocumentsToDeletionQueue,
+  anonymizeUser,
+  assertUserWithRole,
+  isForeignKeyViolation,
+  isUniqueViolation,
+  softDeleteUser,
+} = await import("./service-helpers.js");
+
+const userId = "00000000-0000-4000-8000-000000000005";
+
+beforeEach(() => {
+  fakeDb.reset();
+});
+
+describe("isUniqueViolation / isForeignKeyViolation", () => {
+  it("matches the pg code on the error itself", () => {
+    expect(isUniqueViolation({ code: "23505" })).toBe(true);
+    expect(isForeignKeyViolation({ code: "23503" })).toBe(true);
+  });
+
+  it("does not confuse the two codes", () => {
+    expect(isUniqueViolation({ code: "23503" })).toBe(false);
+    expect(isForeignKeyViolation({ code: "23505" })).toBe(false);
+  });
+
+  it("walks a nested cause chain (DrizzleQueryError -> pg error)", () => {
+    const pg = Object.assign(new Error("dup"), { code: "23505" });
+    const wrapped = new Error("Failed query", {
+      cause: new Error("mid", { cause: pg }),
+    });
+    expect(isUniqueViolation(wrapped)).toBe(true);
+    expect(isForeignKeyViolation(wrapped)).toBe(false);
+  });
+
+  it.each([null, undefined, "23505", 23505, new Error("plain"), {}])(
+    "returns false for %j",
+    (value) => {
+      expect(isUniqueViolation(value)).toBe(false);
+      expect(isForeignKeyViolation(value)).toBe(false);
+    },
+  );
+
+  it("stops at a non-object cause", () => {
+    expect(isUniqueViolation({ code: "x", cause: "23505" })).toBe(false);
+  });
+});
+
+describe("assertUserWithRole", () => {
+  const user = { id: userId, role: "student" } as User;
+
+  it("returns the user when the role matches", () => {
+    expect(assertUserWithRole(user, "student")).toBe(user);
+  });
+
+  it("throws 404 when the role differs", () => {
+    expect(() => assertUserWithRole(user, "consultant")).toThrow(
+      expect.objectContaining({ status: 404, message: "User not found." }),
+    );
+  });
+
+  it("throws 404 when there is no user", () => {
+    expect(() => assertUserWithRole(undefined, "admin")).toThrow(
+      expect.objectContaining({ status: 404 }),
+    );
+  });
+});
+
+describe("addS3DocumentsToDeletionQueue", () => {
+  it("does nothing for an empty key list", async () => {
+    await addS3DocumentsToDeletionQueue([]);
+    expect(fakeDb.queries).toHaveLength(0);
+  });
+
+  it("inserts one queue row per key in a single statement", async () => {
+    await addS3DocumentsToDeletionQueue(["a/1.pdf", "b/2.pdf"]);
+
+    expect(fakeDb.queries).toHaveLength(1);
+    const [insert] = fakeDb.queries;
+    expect(insert!.sql).toMatch(/^insert into "s3_deletion_queues"/);
+    expect(insert!.params).toEqual(
+      expect.arrayContaining(["a/1.pdf", "b/2.pdf"]),
+    );
+  });
+});
+
+const userRow = (role: string, status = "deleted") => ({
+  id: userId,
+  role,
+  status,
+});
+
+describe("anonymizeUser", () => {
+  it("throws 404 and writes nothing else when no matching live user exists", async () => {
+    fakeDb.queue([]);
+
+    await expect(anonymizeUser(userId, "student")).rejects.toMatchObject({
+      status: 404,
+    });
+
+    expect(fakeDb.queries).toHaveLength(1);
+    const [update] = fakeDb.queries;
+    expect(update!.sql).toMatch(/^update "users"/);
+  });
+
+  it("scrubs PII on the user row, scoped to id + role and skipping deleted users", async () => {
+    fakeDb.queue([userRow("student")]);
+
+    await anonymizeUser(userId, "student");
+
+    const [update] = fakeDb.queries;
+    expect(update!.sql).toMatch(/^update "users" set/);
+    expect(setValues(update!)).toEqual({
+      name: "Deleted User",
+      first_name: "Deleted",
+      last_name: "User",
+      email: `deleted+${userId}@deleted.invalid`,
+      email_verified: false,
+      phone: null,
+      image: null,
+      birth_date: null,
+      status: "deleted",
+      updated_at: expect.any(String),
+    });
+    expect(update!.sql).toMatch(
+      /where \("users"\."id" = \$\d+ and "users"\."role" = \$\d+ and "users"\."status" <> \$\d+\)/,
+    );
+    expect(update!.params.slice(-3)).toEqual([userId, "student", "deleted"]);
+  });
+
+  it("removes credentials, sessions, push subscriptions and documents of that user", async () => {
+    fakeDb.queue([userRow("student")]);
+
+    await anonymizeUser(userId, "student");
+
+    for (const table of [
+      "accounts",
+      "sessions",
+      "push_subscriptions",
+      "documents",
+    ]) {
+      const [del] = fakeDb.find(new RegExp(`^delete from "${table}"`));
+      expect(del, table).toBeDefined();
+      expect(del!.params).toEqual([userId]);
+    }
+  });
+
+  it("queues the deleted documents' S3 keys for deletion", async () => {
+    fakeDb
+      .queue([userRow("student")])
+      .on(/^delete from "documents"/, [
+        { documentKey: "students/x/a.pdf" },
+        { documentKey: "students/x/b.pdf" },
+      ]);
+
+    await anonymizeUser(userId, "student");
+
+    const [insert] = fakeDb.find(/^insert into "s3_deletion_queues"/);
+    expect(insert!.params).toEqual(
+      expect.arrayContaining(["students/x/a.pdf", "students/x/b.pdf"]),
+    );
+  });
+
+  it("does not touch the S3 queue when the user had no documents", async () => {
+    fakeDb.queue([userRow("student")]);
+    await anonymizeUser(userId, "student");
+    expect(fakeDb.find(/s3_deletion_queues/)).toHaveLength(0);
+  });
+
+  it("deletes the student profile for a student", async () => {
+    fakeDb.queue([userRow("student")]);
+
+    await anonymizeUser(userId, "student");
+
+    const [del] = fakeDb.find(/^delete from "student_profiles"/);
+    expect(del!.params).toEqual([userId]);
+    expect(fakeDb.find(/consultant_profiles/)).toHaveLength(0);
+  });
+
+  it("deletes the consultant profile (not a student profile) for a consultant", async () => {
+    fakeDb.queue([userRow("consultant")]);
+
+    const result = await anonymizeUser(userId, "consultant");
+
+    expect(result).toEqual(userRow("consultant"));
+    const [update] = fakeDb.queries;
+    expect(update!.params).toContain("consultant");
+    const [del] = fakeDb.find(/^delete from "consultant_profiles"/);
+    expect(del!.params).toEqual([userId]);
+    expect(fakeDb.find(/student_profiles/)).toHaveLength(0);
+  });
+
+  it("touches no profile table for an admin", async () => {
+    fakeDb.queue([userRow("admin")]);
+
+    await anonymizeUser(userId, "admin");
+
+    expect(fakeDb.find(/student_profiles|consultant_profiles/)).toHaveLength(0);
+    expect(fakeDb.find(/^delete from "sessions"/)).toHaveLength(1);
+  });
+});
+
+describe("softDeleteUser", () => {
+  it("throws 404 when no matching open account exists", async () => {
+    fakeDb.queue([]);
+
+    await expect(softDeleteUser(userId, "student")).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(fakeDb.queries).toHaveLength(1);
+  });
+
+  it("only flips the status and excludes deleted and soft-deleted users", async () => {
+    fakeDb.queue([userRow("student", "soft_deleted")]);
+
+    await softDeleteUser(userId, "student");
+
+    const [update] = fakeDb.queries;
+    // Identity stays: nothing but the status is set on the user row.
+    expect(setValues(update!)).toEqual({
+      status: "soft_deleted",
+      updated_at: expect.any(String),
+    });
+    expect(update!.params.slice(-4)).toEqual([
+      userId,
+      "student",
+      "deleted",
+      "soft_deleted",
+    ]);
+  });
+
+  it("keeps the login account but drops sessions, push subscriptions and documents", async () => {
+    fakeDb
+      .queue([userRow("student", "soft_deleted")])
+      .on(/^delete from "documents"/, [{ documentKey: "k1" }]);
+
+    await softDeleteUser(userId, "student");
+
+    expect(fakeDb.find(/"accounts"/)).toHaveLength(0);
+    for (const table of ["sessions", "push_subscriptions", "documents"]) {
+      const [del] = fakeDb.find(new RegExp(`^delete from "${table}"`));
+      expect(del!.params).toEqual([userId]);
+    }
+    const [insert] = fakeDb.find(/^insert into "s3_deletion_queues"/);
+    expect(insert!.params).toContain("k1");
+  });
+
+  it("soft-deletes the student profile and clears the passport number", async () => {
+    const profile = { id: "p-1", userId, passportNumber: null };
+    fakeDb
+      .queue([userRow("student", "soft_deleted")])
+      .on(/^update "student_profiles"/, [profile]);
+
+    const result = await softDeleteUser(userId, "student");
+
+    expect(result).toEqual({
+      user: userRow("student", "soft_deleted"),
+      profile,
+    });
+    const [update] = fakeDb.find(/^update "student_profiles"/);
+    expect(setValues(update!)).toEqual({
+      passport_number: null,
+      deleted_at: expect.any(String),
+      updated_at: expect.any(String),
+    });
+    expect(update!.params.at(-1)).toBe(userId);
+    expect(fakeDb.find(/consultant_profiles/)).toHaveLength(0);
+  });
+
+  it("soft-deletes the consultant profile for a consultant", async () => {
+    const profile = { id: "p-2", userId };
+    fakeDb
+      .queue([userRow("consultant", "soft_deleted")])
+      .on(/^update "consultant_profiles"/, [profile]);
+
+    const result = await softDeleteUser(userId, "consultant");
+
+    expect(result.profile).toEqual(profile);
+    const [update] = fakeDb.find(/^update "consultant_profiles"/);
+    expect(setValues(update!)).toEqual({
+      deleted_at: expect.any(String),
+      updated_at: expect.any(String),
+    });
+    expect(update!.params.at(-1)).toBe(userId);
+    expect(fakeDb.find(/student_profiles/)).toHaveLength(0);
+  });
+
+  it("returns no profile for an admin and touches no profile table", async () => {
+    fakeDb.queue([userRow("admin", "soft_deleted")]);
+
+    const result = await softDeleteUser(userId, "admin");
+
+    expect(result.profile).toBeUndefined();
+    expect(fakeDb.find(/student_profiles|consultant_profiles/)).toHaveLength(0);
+  });
+});

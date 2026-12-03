@@ -1,0 +1,149 @@
+// env.ts parses process.env once at import time, so each case stubs the
+// environment and re-imports the module.
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const valid = {
+  NODE_ENV: "test",
+  APP_WEB_URL: "http://localhost:3000",
+  APP_WEB_HOST: "localhost",
+  DATABASE_URL: "postgresql://ci:ci@127.0.0.1:1/ci",
+  AWS_STUDENT_DOCUMENTS_BUCKET_NAME: "bucket",
+  AWS_REGION: "eu-central-1",
+  AWS_REDIS_URL: "redis://127.0.0.1:1",
+  AWS_ACCESS_KEY_ID: "id",
+  AWS_SECRET_ACCESS_KEY: "secret",
+  BETTER_AUTH_SECRET: "x".repeat(32),
+  BETTER_AUTH_URL: "http://localhost:3001",
+  ALLOWED_ORIGINS: "http://localhost:3000",
+  TRUSTED_PROXY_HOPS: "0",
+};
+
+// Every key the schema knows, so a value from the outer shell cannot leak in.
+const ALL_KEYS = [
+  ...Object.keys(valid),
+  "APP_PORT",
+  "APP_NAME",
+  "SUPPORT_EMAIL",
+  "SUPPORT_PHONE",
+  "EMAIL_LOGO_URL",
+  "DATABASE_SSL_CA",
+  "S3_SSE_ALGORITHM",
+  "S3_SSE_KMS_KEY_ID",
+  "SEED_ADMIN_EMAIL",
+  "SEED_ADMIN_PASSWORD",
+  "S3_DELETION_WORKER_ENABLED",
+  "LOG_LEVEL",
+  "RATE_LIMIT_WINDOW_MS",
+  "RATE_LIMIT_MAX",
+  "SMTP_HOST",
+  "SMTP_PORT",
+  "SMTP_USER",
+  "SMTP_PASS",
+  "SMTP_FROM",
+  "SMTP_SECURE",
+  "VAPID_PUBLIC_KEY",
+  "VAPID_PRIVATE_KEY",
+  "VAPID_SUBJECT",
+];
+
+const loadEnv = async (over: Record<string, string | undefined> = {}) => {
+  vi.resetModules();
+  for (const key of ALL_KEYS) vi.stubEnv(key, undefined);
+  for (const [key, value] of Object.entries({ ...valid, ...over })) {
+    vi.stubEnv(key, value);
+  }
+  return (await import("./env.js")).env;
+};
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe("env", () => {
+  it("applies defaults for optional settings", async () => {
+    const env = await loadEnv();
+
+    expect(env).toMatchObject({
+      APP_PORT: 3001,
+      APP_NAME: "Consultancy Console",
+      S3_SSE_ALGORITHM: "AES256",
+      S3_DELETION_WORKER_ENABLED: true,
+      LOG_LEVEL: "info",
+      RATE_LIMIT_WINDOW_MS: 60_000,
+      RATE_LIMIT_MAX: 100,
+      TRUSTED_PROXY_HOPS: 0,
+      SMTP_SECURE: true,
+    });
+  });
+
+  it("splits, trims and drops empty ALLOWED_ORIGINS entries", async () => {
+    const env = await loadEnv({
+      ALLOWED_ORIGINS: " https://a.test , https://b.test,,",
+    });
+    expect(env.ALLOWED_ORIGINS).toEqual(["https://a.test", "https://b.test"]);
+  });
+
+  it("treats empty optional branding values as unset", async () => {
+    const env = await loadEnv({
+      SUPPORT_EMAIL: "",
+      SUPPORT_PHONE: "",
+      EMAIL_LOGO_URL: "",
+      S3_SSE_KMS_KEY_ID: "",
+    });
+    expect(env.SUPPORT_EMAIL).toBeUndefined();
+    expect(env.SUPPORT_PHONE).toBeUndefined();
+    expect(env.EMAIL_LOGO_URL).toBeUndefined();
+    expect(env.S3_SSE_KMS_KEY_ID).toBeUndefined();
+  });
+
+  it("only the literal 'false' disables the S3 deletion worker", async () => {
+    expect(
+      (await loadEnv({ S3_DELETION_WORKER_ENABLED: "false" }))
+        .S3_DELETION_WORKER_ENABLED,
+    ).toBe(false);
+  });
+
+  it("coerces numeric settings", async () => {
+    const env = await loadEnv({ APP_PORT: "8080", SMTP_PORT: "587" });
+    expect(env.APP_PORT).toBe(8080);
+    expect(env.SMTP_PORT).toBe(587);
+  });
+
+  // Regression (fixed in this PR): SMTP_SECURE used z.coerce.boolean(), so
+  // "false" (needed for STARTTLS on port 587) still parsed as true.
+  it.each([
+    ["false", false],
+    ["0", false],
+    ["true", true],
+    ["1", true],
+    [undefined, true],
+  ])("SMTP_SECURE=%j parses as %j", async (value, expected) => {
+    const env = await loadEnv({ SMTP_SECURE: value });
+    expect(env.SMTP_SECURE).toBe(expected);
+  });
+
+  it.each([
+    ["BETTER_AUTH_SECRET", "too-short"],
+    ["ALLOWED_ORIGINS", "not-a-url"],
+    ["ALLOWED_ORIGINS", " , "],
+    ["DATABASE_URL", undefined],
+    ["S3_DELETION_WORKER_ENABLED", "no"],
+    ["SMTP_SECURE", "yes"],
+    ["VAPID_SUBJECT", "http://insecure.test"],
+  ])("exits with code 1 when %s=%j", async (key, value) => {
+    const exit = vi
+      .spyOn(process, "exit")
+      .mockImplementation((code?: string | number | null) => {
+        throw new Error(`exit ${code}`);
+      });
+    const error = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    await expect(loadEnv({ [key]: value })).rejects.toThrow("exit 1");
+
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining(`  - ${key}`));
+  });
+});

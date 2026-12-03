@@ -77,7 +77,12 @@ const EnvSchema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   SMTP_FROM: z.email().optional(),
-  SMTP_SECURE: z.coerce.boolean().default(true),
+  // Not z.coerce.boolean(): that turns every non-empty string, "false"
+  // included, into true. "1"/"0" are accepted so existing setups keep booting.
+  SMTP_SECURE: z
+    .enum(["true", "false", "1", "0"])
+    .default("true")
+    .transform((value) => value === "true" || value === "1"),
 
   // Web Push (VAPID). Push is enabled only when all three are set.
   VAPID_PUBLIC_KEY: z.string().optional(),

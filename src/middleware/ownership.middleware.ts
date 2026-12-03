@@ -6,7 +6,8 @@ export const requireSelfOrAdmin = (
   _res: Response,
   next: NextFunction,
 ) => {
-  const isSelf = req.params.id === req.user?.id;
+  // Without a user, undefined === undefined must not count as "self".
+  const isSelf = req.user !== undefined && req.params.id === req.user.id;
   const isAdmin = req.user?.role === "admin";
 
   if (!isSelf && !isAdmin) {
