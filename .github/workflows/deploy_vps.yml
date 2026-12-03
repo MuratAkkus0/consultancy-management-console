@@ -66,6 +66,31 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Same gate as ci.yml: never ship a commit whose tests or lint fail.
+      # The deploy can target any ref, including one CI never ran on.
+      - name: Lint
+        run: npm run lint
+
+      # Placeholders, not secrets (same values as ci.yml): the suite never
+      # opens a connection, it only needs the environment schema to validate.
+      # Step-level so they cannot leak into the build or the SSH steps.
+      - name: Test
+        env:
+          NODE_ENV: test
+          APP_WEB_URL: http://localhost:3000
+          APP_WEB_HOST: localhost
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:1/ci
+          AWS_REDIS_URL: redis://127.0.0.1:1
+          AWS_STUDENT_DOCUMENTS_BUCKET_NAME: ci-bucket
+          AWS_REGION: eu-central-1
+          AWS_ACCESS_KEY_ID: ci-access-key
+          AWS_SECRET_ACCESS_KEY: ci-secret-key
+          BETTER_AUTH_SECRET: ci-only-not-a-real-secret-0123456789abcdef
+          BETTER_AUTH_URL: http://localhost:3001
+          ALLOWED_ORIGINS: http://localhost:3000
+          TRUSTED_PROXY_HOPS: "0"
+        run: npm run test:coverage
+
       - name: Build
         run: npm run build
 
