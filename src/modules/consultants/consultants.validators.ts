@@ -19,7 +19,8 @@ export const editConsultantSchema = z
         email: z.email(),
         phone: z.string().trim().max(20).optional(),
         image: z.string().trim(),
-        birthDate: z.date(),
+        // JSON has no Date type; coerce the ISO string like me.validators.
+        birthDate: z.coerce.date(),
         gender: z.enum(userGenderEnum.enumValues),
         preferredLanguage: z.string().trim(),
       })

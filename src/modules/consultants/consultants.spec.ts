@@ -310,11 +310,10 @@ describe("PATCH /api/v1/consultants/:id", () => {
     expect(fakeDb.writes[0]!.params).toContain("Con Other");
   });
 
-  // BUG: editConsultantSchema uses `birthDate: z.date()`, but a JSON body can
-  // only carry a string, so any request that sets birthDate is rejected with
-  // 400 and the field can never be edited (should be z.coerce.date() or an
-  // ISO date string).
-  it.fails("BUG: accepts an ISO birthDate in the JSON body", async () => {
+  // Regression (fixed in this PR): editConsultantSchema used
+  // `birthDate: z.date()`, which a JSON string never satisfies, so birthDate
+  // could not be edited at all (always 400).
+  it("accepts an ISO birthDate in the JSON body", async () => {
     signInAs("admin");
     fakeDb
       .once(/^select/, { ...consultant, consultantProfile: profile })
@@ -325,6 +324,11 @@ describe("PATCH /api/v1/consultants/:id", () => {
       .send({ user: { birthDate: "1990-01-01" } });
 
     expect(res.status).toBe(200);
+    const userUpdate = fakeDb.writes.find((q) =>
+      q.sql.startsWith(`update "users"`),
+    );
+    expect(userUpdate!.sql).toMatch(/"birth_date" = \$/);
+    expect(userUpdate!.params).toContain("1990-01-01T00:00:00.000Z");
   });
 });
 
