@@ -62,6 +62,22 @@ const EnvSchema = z.object({
     .default("true")
     .transform((value) => value === "true"),
 
+  // In-process job that removes abandoned pending uploads (document/invoice
+  // rows whose presigned upload URL expired without a confirm) and queues
+  // their S3 keys for deletion. Off in tests regardless of this flag.
+  PENDING_UPLOAD_CLEANUP_ENABLED: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((value) => value === "true"),
+  // Grace period on top of the presigned URL lifetime (URL_TTL_SECONDS)
+  // before a pending row counts as abandoned. Default 1 hour, max 30 days.
+  PENDING_UPLOAD_CLEANUP_MARGIN_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(30 * 24 * 60 * 60)
+    .default(3600),
+
   LOG_LEVEL: z
     .enum(["fatal", "error", "warn", "info", "debug", "trace"])
     .default("info"),

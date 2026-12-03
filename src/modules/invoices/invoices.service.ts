@@ -13,6 +13,7 @@ import {
   discardRejectedUpload,
   matchesDeclaration,
   STORED_FILE_CHANGED_MESSAGE,
+  UPLOAD_EXPIRED_MESSAGE,
 } from "../../lib/upload-verification.js";
 import {
   buildInvoiceKey,
@@ -197,9 +198,16 @@ export const invoicesService = {
       .where(and(scope, eq(invoicesTable.uploadStatus, "pending")))
       .returning();
 
-    // 0 rows - someone already confirmed it. Idempotent.
+    // 0 rows: either a parallel confirm already set it to uploaded
+    // (idempotent), or the pending-upload cleanup removed the row in between
+    // and queued its key for deletion. Re-read to tell the two apart; never
+    // report success for a row that is gone.
     if (!updated) {
-      return toResponse({ ...invoice, uploadStatus: "uploaded" as const });
+      const current = await db.query.invoicesTable.findFirst({ where: scope });
+      if (current?.uploadStatus === "uploaded") {
+        return toResponse(current);
+      }
+      throw createHttpError(409, UPLOAD_EXPIRED_MESSAGE);
     }
 
     return toResponse(updated);

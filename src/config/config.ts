@@ -35,6 +35,12 @@ export const config = {
     intervalMs: 60_000,
   },
 
+  pendingUploadCleanup: {
+    enabled: env.PENDING_UPLOAD_CLEANUP_ENABLED && env.NODE_ENV !== "test",
+    intervalMs: 15 * 60_000,
+    marginSeconds: env.PENDING_UPLOAD_CLEANUP_MARGIN_SECONDS,
+  },
+
   db: {
     url: env.DATABASE_URL,
     sslCa: env.DATABASE_SSL_CA,

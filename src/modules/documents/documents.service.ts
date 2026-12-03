@@ -15,6 +15,7 @@ import {
   discardRejectedUpload,
   matchesDeclaration,
   STORED_FILE_CHANGED_MESSAGE,
+  UPLOAD_EXPIRED_MESSAGE,
 } from "../../lib/upload-verification.js";
 import {
   notifyDocumentReviewed,
@@ -241,9 +242,16 @@ const confirmUpload = async (scope: SQL | undefined) => {
     .where(and(scope, eq(documentsTable.status, "pending")))
     .returning();
 
-  // 0 row - someone already set that to uploaded. idempotent
+  // 0 rows: either a parallel confirm already set it to uploaded
+  // (idempotent), or the pending-upload cleanup removed the row in between
+  // and queued its key for deletion. Re-read to tell the two apart; never
+  // report success for a row that is gone.
   if (!updated) {
-    return toResponse({ ...document, status: "uploaded" as const });
+    const current = await db.query.documentsTable.findFirst({ where: scope });
+    if (current?.status === "uploaded") {
+      return toResponse(current);
+    }
+    throw createHttpError(409, UPLOAD_EXPIRED_MESSAGE);
   }
 
   notifyDocumentUploaded(updated);

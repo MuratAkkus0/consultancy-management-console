@@ -372,7 +372,12 @@ describe("POST /api/v1/documents/:id/confirm", () => {
       ContentType: "application/pdf",
       ServerSideEncryption: "aws:kms",
     });
-    fakeDb.queue(docRow({ status: "pending" }), []);
+    // Read (pending), UPDATE matches 0 rows, re-read finds it uploaded.
+    fakeDb.queue(
+      docRow({ status: "pending" }),
+      [],
+      docRow({ status: "uploaded" }),
+    );
 
     const res = await confirm();
 
