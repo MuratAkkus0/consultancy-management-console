@@ -11,6 +11,9 @@ const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("production"),
 
   APP_PORT: z.coerce.number().int().positive().default(3001),
+  // Interface the HTTP server binds to. Loopback by default: in production
+  // Caddy is the only way in. Set 0.0.0.0 to reach a dev server from the LAN.
+  APP_LISTEN_HOST: z.string().min(1).default("127.0.0.1"),
   APP_WEB_URL: z.url(),
   APP_WEB_HOST: z.string(),
 

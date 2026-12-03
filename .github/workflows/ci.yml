@@ -45,3 +45,11 @@ jobs:
       # Runs the suite with coverage so the thresholds in vitest.config.ts
       # fail the build when coverage drops.
       - run: npm run test:coverage
+
+  # The deploy scripts run on the production host; keep them lint-clean.
+  # shellcheck is preinstalled on ubuntu-latest.
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: shellcheck deploy/remote-release.sh deploy/infra/install.sh deploy/infra/consultancy-backup

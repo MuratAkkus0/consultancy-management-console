@@ -1,0 +1,36 @@
+# systemd USER unit for otto_agent: ~/.config/systemd/user/consultancy-backend.service
+# Installed and updated by deploy/remote-release.sh. Linger is on for otto_agent,
+# so the service starts at boot without a login session.
+[Unit]
+Description=Consultancy Backend API
+# Postgres and Valkey run in otto_agent's rootless Docker (deploy/infra).
+Wants=docker.service
+After=docker.service
+
+# Give up after 5 failed starts in a minute instead of restarting forever.
+# RestartSec=5 means the default 10s window never fills, so it is widened here.
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+
+WorkingDirectory=%h/apps/consultancy-backend/current
+# The app's .env comes from the VPS_ENV_FILE GitHub secret. app.env is written
+# on the server by deploy/infra/install.sh and holds DATABASE_URL and
+# AWS_REDIS_URL; it is listed last, so it wins over the same keys in .env.
+EnvironmentFile=%h/apps/consultancy-backend/shared/.env
+EnvironmentFile=%h/apps/consultancy-infra/app.env
+# node lives in ~/.local/bin on this host; the user manager's PATH lacks it.
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+
+NoNewPrivileges=true
+
+# APP_LISTEN_HOST defaults to 127.0.0.1: Caddy is the only way in.
+ExecStart=/usr/bin/env node %h/apps/consultancy-backend/current/dist/server.js
+
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

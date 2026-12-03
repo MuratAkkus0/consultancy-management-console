@@ -27,6 +27,7 @@ process.on("unhandledRejection", (reason) => {
 });
 
 const PORT = env.APP_PORT;
+const HOST = env.APP_LISTEN_HOST;
 // Must stay below systemd's TimeoutStopSec (default 90s).
 const SHUTDOWN_TIMEOUT_MS = 20_000;
 const WORKER_STOP_TIMEOUT_MS = 10_000;
@@ -38,8 +39,8 @@ const io = await initSocket(server);
 // Non-fatal SMTP probe: logs whether email is ready, never blocks startup.
 void verifyMailer();
 
-server.listen(PORT, () => {
-  logger.info({ port: PORT }, "server listening");
+server.listen(PORT, HOST, () => {
+  logger.info({ host: HOST, port: PORT }, "server listening");
 
   if (config.s3DeletionWorker.enabled) {
     startS3DeletionWorker({ intervalMs: config.s3DeletionWorker.intervalMs });

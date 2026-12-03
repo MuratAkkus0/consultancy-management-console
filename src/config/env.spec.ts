@@ -22,6 +22,7 @@ const valid = {
 const ALL_KEYS = [
   ...Object.keys(valid),
   "APP_PORT",
+  "APP_LISTEN_HOST",
   "APP_NAME",
   "SUPPORT_EMAIL",
   "SUPPORT_PHONE",
@@ -66,6 +67,7 @@ describe("env", () => {
 
     expect(env).toMatchObject({
       APP_PORT: 3001,
+      APP_LISTEN_HOST: "127.0.0.1",
       APP_NAME: "Consultancy Console",
       S3_SSE_ALGORITHM: "AES256",
       S3_DELETION_WORKER_ENABLED: true,
@@ -75,6 +77,11 @@ describe("env", () => {
       TRUSTED_PROXY_HOPS: 0,
       SMTP_SECURE: true,
     });
+  });
+
+  it("lets APP_LISTEN_HOST open the server beyond loopback", async () => {
+    const env = await loadEnv({ APP_LISTEN_HOST: "0.0.0.0" });
+    expect(env.APP_LISTEN_HOST).toBe("0.0.0.0");
   });
 
   it("splits, trims and drops empty ALLOWED_ORIGINS entries", async () => {

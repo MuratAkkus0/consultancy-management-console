@@ -1,0 +1,14 @@
+# systemd USER unit for otto_agent. Installed by deploy/infra/install.sh.
+[Unit]
+Description=Local pg_dump of the consultancy database
+Wants=docker.service
+After=docker.service
+# A failed backup is silent otherwise: nothing watches a oneshot unit.
+OnFailure=consultancy-backup-failed.service
+
+[Service]
+Type=oneshot
+Environment=DOCKER_HOST=unix://%t/docker.sock
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/apps/consultancy-infra/consultancy-backup
+TimeoutStartSec=30min

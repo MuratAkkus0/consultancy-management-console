@@ -1,0 +1,70 @@
+# Production Postgres and Valkey for the consultancy app, in otto_agent's
+# rootless Docker on the VPS. Installed to ~/apps/consultancy-infra/ by
+# deploy/infra/install.sh, which also writes the .env next to it:
+#   POSTGRES_PASSWORD, VALKEY_PASSWORD  generated on the server, never in git
+#                                       or GitHub
+#
+# Both ports are published on 127.0.0.1 only. Ports are recorded in
+# docs/runbooks/vps-deploy.md; change them there too.
+# Same major versions as the dev compose.yaml at the repo root.
+name: consultancy-infra
+
+services:
+  postgres:
+    image: postgres:18.4-alpine3.23
+    container_name: consultancy-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: consultancy
+      POSTGRES_USER: consultancy
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set in .env}
+      # TCP logins need the password (scram); the in-container socket used by
+      # pg_dump in consultancy-backup keeps the image's local trust.
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    ports:
+      - "127.0.0.1:15432:5432"
+    volumes:
+      # postgres 18 images keep PGDATA under /var/lib/postgresql/18/docker.
+      - pgdata:/var/lib/postgresql
+    shm_size: 128mb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U consultancy -d consultancy"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    container_name: consultancy-valkey
+    restart: unless-stopped
+    environment:
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:?VALKEY_PASSWORD is not set in .env}
+    # The password goes into a config file on a tmpfs rather than onto the
+    # command line, where every user on the host could read it in /proc.
+    # The image's entrypoint then drops to the valkey user as usual.
+    # Only socket.io pub/sub uses it; noeviction makes an overflow an error
+    # instead of silently dropped keys.
+    command:
+      - sh
+      - -c
+      - |
+        umask 077
+        printf 'requirepass "%s"\n' "$$VALKEY_PASSWORD" > /tmp/valkey.conf
+        chown valkey:valkey /tmp/valkey.conf
+        unset VALKEY_PASSWORD
+        exec docker-entrypoint.sh valkey-server /tmp/valkey.conf --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
+    tmpfs:
+      - /tmp
+    ports:
+      - "127.0.0.1:16379:6379"
+    volumes:
+      - valkeydata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$VALKEY_PASSWORD\" valkey-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+volumes:
+  pgdata:
+  valkeydata:
