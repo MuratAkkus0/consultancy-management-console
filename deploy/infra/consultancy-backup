@@ -4,18 +4,22 @@
 # otto_agent from consultancy-backup.service (a systemd user unit), and once
 # more before every migration from deploy/remote-release.sh.
 #
-# Local only: the dumps sit on the same disk as the database, so they cover a
-# bad migration or a deleted row, not a lost server. The off-host copy (the
-# former age + rclone/B2 job) is a follow-up that needs its own authorization;
-# see docs/runbooks/vps-deploy.md.
+# Every verified dump is kept locally for 14 days AND copied off the host to
+# S3 (backups/postgres/ in the app bucket, SSE-S3, expired by a 14-day bucket
+# lifecycle rule). A failed upload fails the run, so OnFailure= fires even
+# though the local dump is fine. Credentials: backup-s3.env next to this
+# script (mode 600, never in git). See docs/runbooks/vps-deploy.md.
 #
-# NEVER use 'set -x' here.
+# NEVER use 'set -x' here: the trace would print the S3 secret key.
 set -euo pipefail
 
-CONTAINER="consultancy-postgres"
+# The overrides exist for a restore drill against a scratch container; the
+# systemd unit sets none of them.
+CONTAINER="${CONSULTANCY_BACKUP_CONTAINER:-consultancy-postgres}"
 DB_NAME="consultancy"
 DB_USER="consultancy"
 BACKUP_DIR="${CONSULTANCY_BACKUP_DIR:-$HOME/backups/consultancy}"
+S3_ENV="${CONSULTANCY_BACKUP_S3_ENV:-$HOME/apps/consultancy-infra/backup-s3.env}"
 KEEP_DAYS=14
 
 # Dumps hold personal data: nothing here is readable by anyone else.
@@ -24,6 +28,90 @@ mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
 
 log() { echo "[$(date -u +%H:%M:%S)] $*"; }
+
+# --- off-host copy ------------------------------------------------------------
+# Plain curl (SigV4) instead of the AWS CLI: nothing to install or pull, and a
+# dump is far below the 5 GB single-PUT limit. The IAM user behind
+# backup-s3.env may only create new objects under the prefix (If-None-Match,
+# SSE-S3 required) and read them back; it cannot list, overwrite or delete.
+
+# Read without sourcing: the file is data, not a script.
+s3_key() { sed -n "s/^$1=//p" "$S3_ENV" | tail -n 1; }
+
+# Passes the credentials to curl on stdin, never on its command line, where
+# every user on the host could read them in /proc.
+s3_curl() {
+  printf 'user = "%s:%s"\n' "$(s3_key AWS_ACCESS_KEY_ID)" "$(s3_key AWS_SECRET_ACCESS_KEY)" |
+    curl --config - --silent --show-error --proto '=https' --tlsv1.2 \
+      --connect-timeout 20 --max-time 1200 \
+      --aws-sigv4 "aws:amz:$S3_REGION:s3" "$@"
+}
+
+upload_offhost() {
+  local file="$1" key url sha_hex sha_b64 size status head remote_size remote_sse remote_sha
+  local body="$BACKUP_DIR/.s3-response"
+
+  if [ ! -r "$S3_ENV" ]; then
+    echo "$S3_ENV is missing: no off-host copy. See docs/runbooks/vps-deploy.md." >&2
+    return 1
+  fi
+  S3_BUCKET="$(s3_key BACKUP_S3_BUCKET)"
+  S3_REGION="$(s3_key BACKUP_S3_REGION)"
+  S3_PREFIX="$(s3_key BACKUP_S3_PREFIX)"
+  # These end up in a URL: refuse anything but plain names.
+  if [[ ! "$S3_BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]] ||
+    [[ ! "$S3_REGION" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]+$ ]] ||
+    [[ ! "$S3_PREFIX" =~ ^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*/$ ]] ||
+    [ -z "$(s3_key AWS_ACCESS_KEY_ID)" ] || [ -z "$(s3_key AWS_SECRET_ACCESS_KEY)" ]; then
+    echo "$S3_ENV needs AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, BACKUP_S3_BUCKET, BACKUP_S3_REGION and BACKUP_S3_PREFIX (ending in /)." >&2
+    return 1
+  fi
+
+  key="$S3_PREFIX$(basename "$file")"
+  url="https://$S3_BUCKET.s3.$S3_REGION.amazonaws.com/$key"
+  size="$(stat -c %s "$file")"
+  sha_hex="$(sha256sum "$file" | cut -d' ' -f1)"
+  sha_b64="$(openssl dgst -sha256 -binary "$file" | base64 -w0)"
+
+  log "uploading to s3://$S3_BUCKET/$key"
+  # x-amz-content-sha256 puts the payload hash into the signature and
+  # x-amz-checksum-sha256 makes S3 store and re-check it, so a corrupted
+  # transfer is rejected rather than stored. If-None-Match: never overwrite.
+  status="$(s3_curl --upload-file "$file" --output "$body" --write-out '%{http_code}' \
+    --retry 3 --retry-delay 10 \
+    -H "Content-Type: application/octet-stream" \
+    -H "x-amz-content-sha256: $sha_hex" \
+    -H "x-amz-checksum-sha256: $sha_b64" \
+    -H "x-amz-server-side-encryption: AES256" \
+    -H "If-None-Match: *" \
+    "$url")" || status="curl-error"
+  case "$status" in
+    200) ;;
+    # A retry after a lost 200 reply lands here; the read-back below decides.
+    412) log "object already exists, verifying it" ;;
+    *)
+      # Code and Message only: some S3 errors echo the access key ID.
+      echo "S3 upload failed (HTTP $status): $(sed -n 's:.*<Code>\(.*\)</Code>.*<Message>\(.*\)</Message>.*:\1 - \2:p' "$body" 2>/dev/null | head -c 500)" >&2
+      rm -f "$body"
+      return 1
+      ;;
+  esac
+  rm -f "$body"
+
+  # Read-back: the stored object must match the local file.
+  head="$(s3_curl --head --fail \
+    -H "x-amz-content-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" \
+    -H "x-amz-checksum-mode: ENABLED" \
+    "$url" | tr -d '\r')" || { echo "S3 read-back (HEAD) failed for $key." >&2; return 1; }
+  remote_size="$(printf '%s\n' "$head" | sed -n 's/^[Cc]ontent-[Ll]ength: *//p' | tail -n 1)"
+  remote_sse="$(printf '%s\n' "$head" | sed -n 's/^x-amz-server-side-encryption: *//p' | tail -n 1)"
+  remote_sha="$(printf '%s\n' "$head" | sed -n 's/^x-amz-checksum-sha256: *//p' | tail -n 1)"
+  if [ "$remote_size" != "$size" ] || [ "$remote_sse" != "AES256" ] || [ "$remote_sha" != "$sha_b64" ]; then
+    echo "S3 read-back mismatch for $key: size $remote_size/$size, SSE '$remote_sse', sha256 match: $([ "$remote_sha" = "$sha_b64" ] && echo yes || echo no)." >&2
+    return 1
+  fi
+  log "off-host copy ok: s3://$S3_BUCKET/$key ($size bytes, SSE $remote_sse, sha256 verified)"
+}
 
 STAMP="$(date -u +%Y-%m-%dT%H-%M-%SZ)"
 OUT="$BACKUP_DIR/consultancy-$STAMP.dump"
@@ -58,4 +146,9 @@ find "$BACKUP_DIR" -maxdepth 1 -type f -name 'consultancy-*.dump' \
 find "$BACKUP_DIR" -maxdepth 1 -type f -name 'consultancy-*.dump.partial' \
   -mmin +60 -delete
 
-log "backup ok: $(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'consultancy-*.dump' | wc -l | tr -d ' ') dumps kept"
+log "local backup ok: $(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'consultancy-*.dump' | wc -l | tr -d ' ') dumps kept"
+
+# Last, so the local dump and the prune happen even when S3 is unreachable.
+# A non-zero exit here still marks the unit failed and fires OnFailure=.
+upload_offhost "$OUT"
+log "backup ok"
