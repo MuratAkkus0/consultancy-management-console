@@ -24,6 +24,11 @@ export const config = {
     },
   },
 
+  s3DeletionWorker: {
+    enabled: env.S3_DELETION_WORKER_ENABLED && env.NODE_ENV !== "test",
+    intervalMs: 60_000,
+  },
+
   db: {
     url: env.DATABASE_URL,
     sslCa: env.DATABASE_SSL_CA,

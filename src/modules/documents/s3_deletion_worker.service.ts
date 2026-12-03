@@ -2,8 +2,13 @@ import { and, asc, eq, inArray, lt, lte } from "drizzle-orm";
 import { db } from "../../db/db.js";
 import { s3DeletionQueuesTable } from "../../db/schema/s3_deletion_queues.js";
 import { storage } from "../../lib/storage.js";
+import { logger } from "../../lib/logger.js";
 
-const MAX_ATTEMPTS = 5;
+const log = logger.child({ module: "s3-deletion-worker" });
+
+// A row that reaches this many failed attempts is no longer claimed: it stays
+// in the table as a dead letter for manual follow-up.
+export const MAX_ATTEMPTS = 5;
 const BASE_DELAY_MS = 1000 * 60;
 const LEASE_MS = BASE_DELAY_MS * 5;
 const BATCH = 50;
@@ -58,16 +63,36 @@ export const processS3DeletionQueue = async () => {
           .where(eq(s3DeletionQueuesTable.id, row.id));
         processed += 1;
       } catch (error) {
+        const attempts = row.attempts + 1;
         await db
           .update(s3DeletionQueuesTable)
           .set({
             lastError: String(error),
-            nextAttemptAt: new Date(Date.now() + backoffMs(row.attempts + 1)),
-            attempts: row.attempts + 1,
+            nextAttemptAt: new Date(Date.now() + backoffMs(attempts)),
+            attempts,
           })
           .where(eq(s3DeletionQueuesTable.id, row.id));
+
+        // Object keys are opaque ids (private/students/<uuid>/documents/...),
+        // never file names, user names or emails.
+        log.warn(
+          { objectKey: row.objectKey, attempts, err: error },
+          "s3 object deletion failed",
+        );
+        if (attempts >= MAX_ATTEMPTS) {
+          log.error(
+            { id: row.id, objectKey: row.objectKey, attempts },
+            "s3 object deletion gave up; row left as dead letter",
+          );
+        }
       }
     }
+  }
+
+  if (processed > 0) {
+    log.info({ processed }, "s3 deletion queue processed");
+  } else {
+    log.debug({ processed }, "s3 deletion queue processed");
   }
   return processed;
 };
