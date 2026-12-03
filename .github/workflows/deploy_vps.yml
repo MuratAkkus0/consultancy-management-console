@@ -161,9 +161,52 @@ jobs:
       - name: Upload environment file
         env:
           ENV_FILE: ${{ secrets.VPS_ENV_FILE }}
+          # Outgoing mail (Brevo SMTP relay). Login and key are separate repo
+          # secrets because VPS_ENV_FILE is one whole-file secret that cannot
+          # be read back and appended to. Host, port, TLS mode and sender are
+          # not secret. SMTP_SECURE=false: port 587 upgrades with STARTTLS.
+          MAIL_SMTP_USER: ${{ secrets.SMTP_USER }}
+          MAIL_SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          MAIL_SMTP_HOST: smtp-relay.brevo.com
+          MAIL_SMTP_PORT: "587"
+          MAIL_SMTP_SECURE: "false"
+          MAIL_SMTP_FROM: no-reply@akkusstudio.com
         run: |
           set -euo pipefail
           test -n "$ENV_FILE" || { echo "VPS_ENV_FILE secret is empty" >&2; exit 1; }
+
+          # The SMTP block is added only when both secrets are set. With one or
+          # both missing the .env is uploaded exactly as before: no SMTP, and
+          # the app boots with email disabled.
+          if [ -n "${MAIL_SMTP_USER:-}" ] && [ -n "${MAIL_SMTP_PASS:-}" ]; then
+            # systemd's EnvironmentFile treats quotes, backslashes and line
+            # breaks specially; a value with any of them would be cut or would
+            # inject extra keys. Only the check result is logged, never a value.
+            safe='^[A-Za-z0-9@._+=/:-]+$'
+            [[ "$MAIL_SMTP_USER" =~ $safe ]] || { echo "SMTP_USER secret contains unsupported characters" >&2; exit 1; }
+            [[ "$MAIL_SMTP_PASS" =~ $safe ]] || { echo "SMTP_PASS secret contains unsupported characters" >&2; exit 1; }
+            # No duplicate keys: drop any SMTP_* lines VPS_ENV_FILE already has,
+            # so this block is the single source for mail settings.
+            smtp_line='^[[:space:]]*(export[[:space:]]+)?SMTP_[A-Z_]*='
+            dropped=$(printf '%s\n' "$ENV_FILE" | grep -cE "$smtp_line" || true)
+            if [ "$dropped" -gt 0 ]; then
+              echo "::notice::Replacing $dropped SMTP_* line(s) from VPS_ENV_FILE with the SMTP secrets block."
+            fi
+            ENV_FILE="$(printf '%s\n' "$ENV_FILE" | grep -vE "$smtp_line" || true)"
+            ENV_FILE="$ENV_FILE
+          SMTP_HOST=$MAIL_SMTP_HOST
+          SMTP_PORT=$MAIL_SMTP_PORT
+          SMTP_SECURE=$MAIL_SMTP_SECURE
+          SMTP_FROM=$MAIL_SMTP_FROM
+          SMTP_USER=$MAIL_SMTP_USER
+          SMTP_PASS=$MAIL_SMTP_PASS"
+            echo "SMTP block added to .env (host $MAIL_SMTP_HOST, port $MAIL_SMTP_PORT)."
+          elif [ -n "${MAIL_SMTP_USER:-}" ] || [ -n "${MAIL_SMTP_PASS:-}" ]; then
+            echo "::warning::Only one of SMTP_USER / SMTP_PASS is set; email stays disabled."
+          else
+            echo "SMTP_USER / SMTP_PASS not set; email stays disabled."
+          fi
+
           # Piped through stdin so the value never appears in a command line,
           # where 'ps' on the runner would expose it. Written to a temp file and
           # renamed, so a cut connection never leaves a truncated .env behind.
