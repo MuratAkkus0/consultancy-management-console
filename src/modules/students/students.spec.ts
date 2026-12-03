@@ -12,8 +12,10 @@ vi.mock("../../lib/auth.js", async () =>
 
 import { fakeDb } from "../../test/fake-db.js";
 import { ids, signInAs, signOut } from "../../test/auth-session.js";
+import { listen } from "../../test/http.js";
 
 const { app } = await import("../../app.js");
+const server = listen(app);
 
 const student = {
   id: ids.student,
@@ -29,21 +31,21 @@ beforeEach(() => {
 
 describe("GET /api/v1/students", () => {
   it("401 without a session", async () => {
-    const res = await request(app).get("/api/v1/students");
+    const res = await request(server).get("/api/v1/students");
     expect(res.status).toBe(401);
     expect(fakeDb.queries).toHaveLength(0);
   });
 
   it.each(["consultant", "student"])("403 for %s", async (role) => {
     signInAs(role);
-    const res = await request(app).get("/api/v1/students");
+    const res = await request(server).get("/api/v1/students");
     expect(res.status).toBe(403);
     expect(fakeDb.queries).toHaveLength(0);
   });
 
   it("403 for an inactive account", async () => {
     signInAs("admin", { status: "inactive" });
-    const res = await request(app).get("/api/v1/students");
+    const res = await request(server).get("/api/v1/students");
     expect(res.status).toBe(403);
   });
 
@@ -51,7 +53,7 @@ describe("GET /api/v1/students", () => {
     signInAs("admin");
     fakeDb.queue([student], 7);
 
-    const res = await request(app).get("/api/v1/students?page=2&limit=5");
+    const res = await request(server).get("/api/v1/students?page=2&limit=5");
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
@@ -68,7 +70,7 @@ describe("GET /api/v1/students", () => {
 
   it("400 on an invalid limit", async () => {
     signInAs("admin");
-    const res = await request(app).get("/api/v1/students?limit=500");
+    const res = await request(server).get("/api/v1/students?limit=500");
     expect(res.status).toBe(400);
     expect(fakeDb.queries).toHaveLength(0);
   });
@@ -77,13 +79,13 @@ describe("GET /api/v1/students", () => {
 describe("GET /api/v1/students/:id", () => {
   it("400 on a non-uuid id", async () => {
     signInAs("admin");
-    const res = await request(app).get("/api/v1/students/not-a-uuid");
+    const res = await request(server).get("/api/v1/students/not-a-uuid");
     expect(res.status).toBe(400);
   });
 
   it("403 for a student", async () => {
     signInAs("student");
-    const res = await request(app).get(`/api/v1/students/${ids.student}`);
+    const res = await request(server).get(`/api/v1/students/${ids.student}`);
     expect(res.status).toBe(403);
   });
 
@@ -91,7 +93,7 @@ describe("GET /api/v1/students/:id", () => {
     signInAs("admin");
     fakeDb.queue(student);
 
-    const res = await request(app).get(`/api/v1/students/${ids.student}`);
+    const res = await request(server).get(`/api/v1/students/${ids.student}`);
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual(student);
@@ -103,7 +105,7 @@ describe("GET /api/v1/students/:id", () => {
 
   it("admin gets 404 for an unknown student", async () => {
     signInAs("admin");
-    const res = await request(app).get(`/api/v1/students/${ids.student}`);
+    const res = await request(server).get(`/api/v1/students/${ids.student}`);
     expect(res.status).toBe(404);
     expect(res.body.error).toBe("Student not found.");
   });
@@ -112,7 +114,7 @@ describe("GET /api/v1/students/:id", () => {
     signInAs("consultant");
     fakeDb.queue(student);
 
-    const res = await request(app).get(`/api/v1/students/${ids.student}`);
+    const res = await request(server).get(`/api/v1/students/${ids.student}`);
 
     expect(res.status).toBe(200);
     const [q] = fakeDb.queries;
@@ -125,7 +127,7 @@ describe("GET /api/v1/students/:id", () => {
 
   it("consultant gets 404 for a student not assigned to them", async () => {
     signInAs("consultant");
-    const res = await request(app).get(`/api/v1/students/${ids.student}`);
+    const res = await request(server).get(`/api/v1/students/${ids.student}`);
     expect(res.status).toBe(404);
   });
 });
@@ -140,7 +142,7 @@ describe("admin status changes", () => {
     ["delete", `${target}/permanent`],
   ] as const)("%s %s is admin-only", async (method, path) => {
     signInAs("consultant");
-    const res = await request(app)[method](path);
+    const res = await request(server)[method](path);
     expect(res.status).toBe(403);
     expect(fakeDb.writes).toHaveLength(0);
   });
@@ -149,7 +151,7 @@ describe("admin status changes", () => {
     signInAs("admin");
     fakeDb.queue(student, [{ ...student, status: "inactive" }]);
 
-    const res = await request(app).post(`${target}/deactivate`);
+    const res = await request(server).post(`${target}/deactivate`);
 
     expect(res.status).toBe(200);
     expect(res.body.status).toBe("inactive");
@@ -167,7 +169,7 @@ describe("admin status changes", () => {
     signInAs("admin");
     fakeDb.queue({ ...student, role: "consultant" });
 
-    const res = await request(app).post(`${target}/deactivate`);
+    const res = await request(server).post(`${target}/deactivate`);
 
     expect(res.status).toBe(404);
     expect(fakeDb.writes).toHaveLength(0);
@@ -177,7 +179,7 @@ describe("admin status changes", () => {
     signInAs("admin");
     fakeDb.queue({ ...student, status: "inactive" }, [student]);
 
-    const res = await request(app).post(`${target}/activate`);
+    const res = await request(server).post(`${target}/activate`);
 
     expect(res.status).toBe(200);
     expect(fakeDb.queries[0]!.params).toEqual(
@@ -190,7 +192,7 @@ describe("admin status changes", () => {
 
   it("activate 404s when no inactive student matches", async () => {
     signInAs("admin");
-    const res = await request(app).post(`${target}/activate`);
+    const res = await request(server).post(`${target}/activate`);
     expect(res.status).toBe(404);
     expect(fakeDb.writes).toHaveLength(0);
   });
@@ -202,7 +204,7 @@ describe("admin status changes", () => {
       .once(/^delete from "documents"/, [{ documentKey: "k1" }])
       .once(/^update "student_profiles"/, [{ userId: ids.student }]);
 
-    const res = await request(app).delete(target);
+    const res = await request(server).delete(target);
 
     expect(res.status).toBe(200);
     expect(res.body.user.status).toBe("soft_deleted");
@@ -231,7 +233,7 @@ describe("admin status changes", () => {
 
   it("soft delete 404s (and writes nothing else) for an unknown student", async () => {
     signInAs("admin");
-    const res = await request(app).delete(target);
+    const res = await request(server).delete(target);
     expect(res.status).toBe(404);
     expect(fakeDb.writes).toHaveLength(1);
   });
@@ -240,7 +242,7 @@ describe("admin status changes", () => {
     signInAs("admin");
     fakeDb.once(/^update "users"/, [{ ...student, status: "deleted" }]);
 
-    const res = await request(app).delete(`${target}/permanent`);
+    const res = await request(server).delete(`${target}/permanent`);
 
     expect(res.status).toBe(200);
     const update = fakeDb.writes[0]!;

@@ -29,8 +29,10 @@ vi.mock("../notifications/push.notifications.js", () => ({
 
 import { fakeDb } from "../../test/fake-db.js";
 import { ids, signInAs, signOut } from "../../test/auth-session.js";
+import { listen } from "../../test/http.js";
 
 const { app } = await import("../../app.js");
+const server = listen(app);
 
 const conversationId = ids.entity;
 const messageId = ids.entity2;
@@ -75,28 +77,30 @@ beforeEach(() => {
 
 describe("GET /conversations/:conversationId/messages", () => {
   it("401 without a session", async () => {
-    const res = await request(app).get(base);
+    const res = await request(server).get(base);
     expect(res.status).toBe(401);
     expect(fakeDb.queries).toHaveLength(0);
   });
 
   it("403 for an admin", async () => {
     signInAs("admin");
-    const res = await request(app).get(base);
+    const res = await request(server).get(base);
     expect(res.status).toBe(403);
     expect(fakeDb.queries).toHaveLength(0);
   });
 
   it("400 on a non-uuid conversation id", async () => {
     signInAs("student");
-    const res = await request(app).get("/api/v1/conversations/nope/messages");
+    const res = await request(server).get(
+      "/api/v1/conversations/nope/messages",
+    );
     expect(res.status).toBe(400);
     expect(fakeDb.queries).toHaveLength(0);
   });
 
   it("400 on an over-limit page size", async () => {
     signInAs("student");
-    const res = await request(app).get(`${base}?limit=101`);
+    const res = await request(server).get(`${base}?limit=101`);
     expect(res.status).toBe(400);
     expect(fakeDb.queries).toHaveLength(0);
   });
@@ -105,7 +109,7 @@ describe("GET /conversations/:conversationId/messages", () => {
     signInAs("student");
     fakeDb.queue(foreignConversation);
 
-    const res = await request(app).get(base);
+    const res = await request(server).get(base);
 
     expect(res.status).toBe(404);
     expect(fakeDb.find(/from "messages"/)).toHaveLength(0);
@@ -115,7 +119,7 @@ describe("GET /conversations/:conversationId/messages", () => {
     signInAs("consultant");
     fakeDb.queue(conversation);
 
-    const res = await request(app).get(base);
+    const res = await request(server).get(base);
 
     expect(res.status).toBe(404);
     expect(fakeDb.find(/from "messages"/)).toHaveLength(0);
@@ -125,7 +129,7 @@ describe("GET /conversations/:conversationId/messages", () => {
     signInAs("student");
     asMember().queue([message], 1);
 
-    const res = await request(app).get(`${base}?page=2&limit=10`);
+    const res = await request(server).get(`${base}?page=2&limit=10`);
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
@@ -151,14 +155,14 @@ describe("GET /conversations/:conversationId/messages", () => {
 
 describe("POST /conversations/:conversationId/messages", () => {
   it("401 without a session", async () => {
-    const res = await request(app).post(base).send({ body: "hi" });
+    const res = await request(server).post(base).send({ body: "hi" });
     expect(res.status).toBe(401);
     expectNoSideEffects();
   });
 
   it("403 for an admin", async () => {
     signInAs("admin");
-    const res = await request(app).post(base).send({ body: "hi" });
+    const res = await request(server).post(base).send({ body: "hi" });
     expect(res.status).toBe(403);
     expect(fakeDb.queries).toHaveLength(0);
     expectNoSideEffects();
@@ -168,7 +172,7 @@ describe("POST /conversations/:conversationId/messages", () => {
     "400 on an invalid body %j",
     async (body) => {
       signInAs("student");
-      const res = await request(app).post(base).send(body);
+      const res = await request(server).post(base).send(body);
       expect(res.status).toBe(400);
       expect(fakeDb.queries).toHaveLength(0);
       expectNoSideEffects();
@@ -180,7 +184,7 @@ describe("POST /conversations/:conversationId/messages", () => {
   // reached Postgres (uuid cast error -> 500) instead of a 400.
   it("400 on a non-uuid conversation id", async () => {
     signInAs("student");
-    const res = await request(app)
+    const res = await request(server)
       .post("/api/v1/conversations/nope/messages")
       .send({ body: "hi" });
     expect(res.status).toBe(400);
@@ -191,7 +195,7 @@ describe("POST /conversations/:conversationId/messages", () => {
     signInAs("student");
     fakeDb.queue(foreignConversation);
 
-    const res = await request(app).post(base).send({ body: "hi" });
+    const res = await request(server).post(base).send({ body: "hi" });
 
     expect(res.status).toBe(404);
     expectNoSideEffects();
@@ -199,7 +203,7 @@ describe("POST /conversations/:conversationId/messages", () => {
 
   it("404 for an unknown conversation", async () => {
     signInAs("student");
-    const res = await request(app).post(base).send({ body: "hi" });
+    const res = await request(server).post(base).send({ body: "hi" });
     expect(res.status).toBe(404);
     expectNoSideEffects();
   });
@@ -208,7 +212,7 @@ describe("POST /conversations/:conversationId/messages", () => {
     signInAs("student");
     asMember().queue([message], [conversation]);
 
-    const res = await request(app)
+    const res = await request(server)
       .post(base)
       .send({ body: "hello", senderId: ids.otherStudent });
 
@@ -236,7 +240,7 @@ describe("POST /conversations/:conversationId/messages", () => {
     signInAs("consultant");
     asMember().queue([], [conversation]);
 
-    const res = await request(app).post(base).send({ body: "hello" });
+    const res = await request(server).post(base).send({ body: "hello" });
 
     expect(res.status).toBe(200);
     expect(to).not.toHaveBeenCalled();
@@ -247,7 +251,7 @@ describe("POST /conversations/:conversationId/messages", () => {
     signInAs("student");
     asMember().queue(new Error("boom"));
 
-    const res = await request(app).post(base).send({ body: "hello" });
+    const res = await request(server).post(base).send({ body: "hello" });
 
     expect(res.status).toBe(500);
     expect(to).not.toHaveBeenCalled();
@@ -259,27 +263,27 @@ describe("PATCH /conversations/:conversationId/messages/:id", () => {
   const path = `${base}/${messageId}`;
 
   it("401 without a session", async () => {
-    const res = await request(app).patch(path).send({ body: "x" });
+    const res = await request(server).patch(path).send({ body: "x" });
     expect(res.status).toBe(401);
   });
 
   it("403 for an admin", async () => {
     signInAs("admin");
-    const res = await request(app).patch(path).send({ body: "x" });
+    const res = await request(server).patch(path).send({ body: "x" });
     expect(res.status).toBe(403);
     expectNoSideEffects();
   });
 
   it("400 on a non-uuid message id", async () => {
     signInAs("student");
-    const res = await request(app).patch(`${base}/nope`).send({ body: "x" });
+    const res = await request(server).patch(`${base}/nope`).send({ body: "x" });
     expect(res.status).toBe(400);
     expect(fakeDb.queries).toHaveLength(0);
   });
 
   it("400 on an empty body", async () => {
     signInAs("student");
-    const res = await request(app).patch(path).send({ body: "" });
+    const res = await request(server).patch(path).send({ body: "" });
     expect(res.status).toBe(400);
     expect(fakeDb.queries).toHaveLength(0);
   });
@@ -288,7 +292,7 @@ describe("PATCH /conversations/:conversationId/messages/:id", () => {
     signInAs("student");
     fakeDb.queue(foreignConversation);
 
-    const res = await request(app).patch(path).send({ body: "x" });
+    const res = await request(server).patch(path).send({ body: "x" });
 
     expect(res.status).toBe(404);
     expectNoSideEffects();
@@ -298,7 +302,7 @@ describe("PATCH /conversations/:conversationId/messages/:id", () => {
     signInAs("consultant");
     asMember();
 
-    const res = await request(app).patch(path).send({ body: "edited" });
+    const res = await request(server).patch(path).send({ body: "edited" });
 
     expect(res.status).toBe(404);
     expect(res.body.error).toBe("Message not found.");
@@ -314,7 +318,7 @@ describe("PATCH /conversations/:conversationId/messages/:id", () => {
     const edited = { ...message, body: "edited" };
     asMember().queue([edited]);
 
-    const res = await request(app).patch(path).send({ body: "edited" });
+    const res = await request(server).patch(path).send({ body: "edited" });
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual(edited);
@@ -339,20 +343,20 @@ describe("DELETE /conversations/:conversationId/messages/:id (soft)", () => {
   const path = `${base}/${messageId}`;
 
   it("401 without a session", async () => {
-    const res = await request(app).delete(path);
+    const res = await request(server).delete(path);
     expect(res.status).toBe(401);
   });
 
   it("403 for an admin", async () => {
     signInAs("admin");
-    const res = await request(app).delete(path);
+    const res = await request(server).delete(path);
     expect(res.status).toBe(403);
     expectNoSideEffects();
   });
 
   it("400 on a non-uuid message id", async () => {
     signInAs("student");
-    const res = await request(app).delete(`${base}/nope`);
+    const res = await request(server).delete(`${base}/nope`);
     expect(res.status).toBe(400);
     expect(fakeDb.queries).toHaveLength(0);
   });
@@ -361,7 +365,7 @@ describe("DELETE /conversations/:conversationId/messages/:id (soft)", () => {
     signInAs("student");
     fakeDb.queue(foreignConversation);
 
-    const res = await request(app).delete(path);
+    const res = await request(server).delete(path);
 
     expect(res.status).toBe(404);
     expectNoSideEffects();
@@ -371,7 +375,7 @@ describe("DELETE /conversations/:conversationId/messages/:id (soft)", () => {
     signInAs("student");
     asMember();
 
-    const res = await request(app).delete(path);
+    const res = await request(server).delete(path);
 
     expect(res.status).toBe(404);
     expect(fakeDb.writes[0]!.params).toContain(ids.student);
@@ -383,7 +387,7 @@ describe("DELETE /conversations/:conversationId/messages/:id (soft)", () => {
     const deleted = { ...message, deletedAt: "2026-01-01T00:00:00.000Z" };
     asMember().queue([deleted]);
 
-    const res = await request(app).delete(path);
+    const res = await request(server).delete(path);
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual(deleted);
@@ -400,20 +404,20 @@ describe("DELETE /conversations/:conversationId/messages/:id/permanent", () => {
   const path = `${base}/${messageId}/permanent`;
 
   it("401 without a session", async () => {
-    const res = await request(app).delete(path);
+    const res = await request(server).delete(path);
     expect(res.status).toBe(401);
   });
 
   it("403 for an admin", async () => {
     signInAs("admin");
-    const res = await request(app).delete(path);
+    const res = await request(server).delete(path);
     expect(res.status).toBe(403);
     expect(fakeDb.queries).toHaveLength(0);
   });
 
   it("400 on a non-uuid message id", async () => {
     signInAs("consultant");
-    const res = await request(app).delete(`${base}/nope/permanent`);
+    const res = await request(server).delete(`${base}/nope/permanent`);
     expect(res.status).toBe(400);
   });
 
@@ -421,7 +425,7 @@ describe("DELETE /conversations/:conversationId/messages/:id/permanent", () => {
     signInAs("consultant");
     fakeDb.queue(foreignConversation);
 
-    const res = await request(app).delete(path);
+    const res = await request(server).delete(path);
 
     expect(res.status).toBe(404);
     expect(fakeDb.writes).toHaveLength(0);
@@ -431,7 +435,7 @@ describe("DELETE /conversations/:conversationId/messages/:id/permanent", () => {
     signInAs("consultant");
     asMember();
 
-    const res = await request(app).delete(path);
+    const res = await request(server).delete(path);
 
     expect(res.status).toBe(404);
     expect(fakeDb.writes[0]!.sql).toMatch(/^delete from "messages"/);
@@ -443,7 +447,7 @@ describe("DELETE /conversations/:conversationId/messages/:id/permanent", () => {
     const own = { ...message, senderId: ids.consultant };
     asMember().queue([own]);
 
-    const res = await request(app).delete(path);
+    const res = await request(server).delete(path);
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual(own);

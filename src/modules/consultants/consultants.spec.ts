@@ -17,8 +17,10 @@ vi.mock("../../lib/auth.js", async () => {
 
 import { fakeDb } from "../../test/fake-db.js";
 import { ids, signInAs, signOut } from "../../test/auth-session.js";
+import { listen } from "../../test/http.js";
 
 const { app } = await import("../../app.js");
+const server = listen(app);
 
 const base = "/api/v1/consultants";
 const target = `${base}/${ids.consultant}`;
@@ -49,11 +51,11 @@ describe("admin-only routes reject other callers", () => {
     ["post", `${target}/deactivate`],
     ["post", `${target}/activate`],
   ] as const)("%s %s", async (method, path) => {
-    expect((await request(app)[method](path)).status).toBe(401);
+    expect((await request(server)[method](path)).status).toBe(401);
 
     for (const role of ["consultant", "student"]) {
       signInAs(role);
-      const res = await request(app)[method](path).send({});
+      const res = await request(server)[method](path).send({});
       expect(res.status).toBe(403);
     }
     expect(fakeDb.queries).toHaveLength(0);
@@ -64,7 +66,7 @@ describe("admin-only routes reject other callers", () => {
 describe("GET /api/v1/consultants", () => {
   it("400 on an invalid limit", async () => {
     signInAs("admin");
-    const res = await request(app).get(`${base}?limit=0`);
+    const res = await request(server).get(`${base}?limit=0`);
     expect(res.status).toBe(400);
     expect(fakeDb.queries).toHaveLength(0);
   });
@@ -74,7 +76,7 @@ describe("GET /api/v1/consultants", () => {
     const row = { ...consultant, consultantProfile: profile };
     fakeDb.queue([row], 1);
 
-    const res = await request(app).get(`${base}?page=2&limit=3`);
+    const res = await request(server).get(`${base}?page=2&limit=3`);
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
@@ -95,7 +97,7 @@ describe("GET /api/v1/consultants", () => {
     signInAs("admin");
     fakeDb.queue([], 0);
 
-    await request(app).get(base);
+    await request(server).get(base);
 
     const count = fakeDb.find(/count\(\*\)/)[0]!;
     expect(count.params).toEqual(
@@ -121,7 +123,7 @@ describe("POST /api/v1/consultants", () => {
     { ...body, maxActiveStudents: 0 },
   ])("400 on invalid input %#", async (bad) => {
     signInAs("admin");
-    const res = await request(app).post(base).send(bad);
+    const res = await request(server).post(base).send(bad);
     expect(res.status).toBe(400);
     expect(signUpEmail).not.toHaveBeenCalled();
     expect(fakeDb.queries).toHaveLength(0);
@@ -132,7 +134,7 @@ describe("POST /api/v1/consultants", () => {
     signUpEmail.mockResolvedValueOnce({ user: { id: ids.consultant } });
     fakeDb.once(/^update "users"/, [consultant]);
 
-    const res = await request(app).post(base).send(body);
+    const res = await request(server).post(base).send(body);
 
     expect(res.status).toBe(201);
     expect(res.body).toEqual(consultant);
@@ -161,7 +163,7 @@ describe("POST /api/v1/consultants", () => {
       Object.assign(new Error("dup"), { code: "23505" }),
     );
 
-    const res = await request(app).post(base).send(body);
+    const res = await request(server).post(base).send(body);
 
     expect(res.status).toBe(409);
     expect(fakeDb.writes).toHaveLength(0);
@@ -172,7 +174,7 @@ describe("POST /api/v1/consultants", () => {
     signUpEmail.mockResolvedValueOnce({ user: { id: ids.consultant } });
     fakeDb.once(/^update "users"/, new Error("boom"));
 
-    const res = await request(app).post(base).send(body);
+    const res = await request(server).post(base).send(body);
 
     expect(res.status).toBe(500);
     expect(fakeDb.find(/consultant_profiles/)).toHaveLength(0);
@@ -182,7 +184,7 @@ describe("POST /api/v1/consultants", () => {
 describe("GET /api/v1/consultants/:id", () => {
   it("400 on a non-uuid id", async () => {
     signInAs("admin");
-    expect((await request(app).get(`${base}/nope`)).status).toBe(400);
+    expect((await request(server).get(`${base}/nope`)).status).toBe(400);
   });
 
   it("returns a live consultant", async () => {
@@ -190,7 +192,7 @@ describe("GET /api/v1/consultants/:id", () => {
     const row = { ...consultant, consultantProfile: profile };
     fakeDb.queue(row);
 
-    const res = await request(app).get(target);
+    const res = await request(server).get(target);
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual(row);
@@ -201,7 +203,7 @@ describe("GET /api/v1/consultants/:id", () => {
 
   it("404 for an unknown id", async () => {
     signInAs("admin");
-    const res = await request(app).get(target);
+    const res = await request(server).get(target);
     expect(res.status).toBe(404);
     expect(res.body.error).toBe("User not found.");
   });
@@ -209,7 +211,7 @@ describe("GET /api/v1/consultants/:id", () => {
   it("404 when the id belongs to a non-consultant", async () => {
     signInAs("admin");
     fakeDb.queue({ ...consultant, role: "student" });
-    expect((await request(app).get(target)).status).toBe(404);
+    expect((await request(server).get(target)).status).toBe(404);
   });
 });
 
@@ -218,7 +220,7 @@ describe("PATCH /api/v1/consultants/:id", () => {
     "400 on invalid input %j",
     async (body) => {
       signInAs("admin");
-      const res = await request(app).patch(target).send(body);
+      const res = await request(server).patch(target).send(body);
       expect(res.status).toBe(400);
       expect(fakeDb.queries).toHaveLength(0);
     },
@@ -228,7 +230,7 @@ describe("PATCH /api/v1/consultants/:id", () => {
     signInAs("admin");
     fakeDb.queue({ ...consultant, role: "admin" });
 
-    const res = await request(app)
+    const res = await request(server)
       .patch(target)
       .send({ user: { firstName: "New" } });
 
@@ -238,7 +240,7 @@ describe("PATCH /api/v1/consultants/:id", () => {
 
   it("404 for an unknown or inactive consultant", async () => {
     signInAs("admin");
-    const res = await request(app)
+    const res = await request(server)
       .patch(target)
       .send({ user: { firstName: "New" } });
     expect(res.status).toBe(404);
@@ -255,7 +257,7 @@ describe("PATCH /api/v1/consultants/:id", () => {
       .once(/^select/, { ...consultant, consultantProfile: profile })
       .once(/^select/, updated);
 
-    const res = await request(app)
+    const res = await request(server)
       .patch(target)
       .send({ user: { firstName: "New" } });
 
@@ -275,7 +277,7 @@ describe("PATCH /api/v1/consultants/:id", () => {
       .once(/^select/, { ...consultant, consultantProfile: profile })
       .once(/^select/, consultant);
 
-    const res = await request(app)
+    const res = await request(server)
       .patch(target)
       .send({ consultantProfile: { bio: "Hello", isAvailable: false } });
 
@@ -295,7 +297,7 @@ describe("PATCH /api/v1/consultants/:id", () => {
       .once(/^select/, { ...consultant, consultantProfile: profile })
       .once(/^select/, consultant);
 
-    const res = await request(app)
+    const res = await request(server)
       .patch(target)
       .send({
         user: { lastName: "Other" },
@@ -319,7 +321,7 @@ describe("PATCH /api/v1/consultants/:id", () => {
       .once(/^select/, { ...consultant, consultantProfile: profile })
       .once(/^select/, consultant);
 
-    const res = await request(app)
+    const res = await request(server)
       .patch(target)
       .send({ user: { birthDate: "1990-01-01" } });
 
@@ -340,33 +342,33 @@ describe("DELETE /api/v1/consultants/:id (account closure)", () => {
       .once(/^update "consultant_profiles"/, [profile]);
 
   it("401 without a session", async () => {
-    expect((await request(app).delete(target)).status).toBe(401);
+    expect((await request(server).delete(target)).status).toBe(401);
   });
 
   it("403 for a consultant closing someone else's account", async () => {
     signInAs("consultant", { id: ids.otherConsultant });
-    const res = await request(app).delete(target);
+    const res = await request(server).delete(target);
     expect(res.status).toBe(403);
     expect(fakeDb.writes).toHaveLength(0);
   });
 
   it("403 for a student, even on their own id", async () => {
     signInAs("student");
-    const res = await request(app).delete(`${base}/${ids.student}`);
+    const res = await request(server).delete(`${base}/${ids.student}`);
     expect(res.status).toBe(403);
     expect(fakeDb.writes).toHaveLength(0);
   });
 
   it("400 on a non-uuid id for an admin", async () => {
     signInAs("admin");
-    expect((await request(app).delete(`${base}/nope`)).status).toBe(400);
+    expect((await request(server).delete(`${base}/nope`)).status).toBe(400);
   });
 
   it("a consultant can close their own account", async () => {
     signInAs("consultant");
     closeAccount();
 
-    const res = await request(app).delete(target);
+    const res = await request(server).delete(target);
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
@@ -396,14 +398,14 @@ describe("DELETE /api/v1/consultants/:id (account closure)", () => {
   it("an admin can close any consultant's account", async () => {
     signInAs("admin");
     closeAccount();
-    const res = await request(app).delete(target);
+    const res = await request(server).delete(target);
     expect(res.status).toBe(200);
     expect(fakeDb.writes[0]!.params).toContain(ids.consultant);
   });
 
   it("404 (nothing else written) when no live consultant matches", async () => {
     signInAs("admin");
-    const res = await request(app).delete(target);
+    const res = await request(server).delete(target);
     expect(res.status).toBe(404);
     expect(fakeDb.writes).toHaveLength(1);
   });
@@ -412,9 +414,9 @@ describe("DELETE /api/v1/consultants/:id (account closure)", () => {
 describe("DELETE /api/v1/consultants/:id/permanent", () => {
   it("400 on a non-uuid id", async () => {
     signInAs("admin");
-    expect((await request(app).delete(`${base}/nope/permanent`)).status).toBe(
-      400,
-    );
+    expect(
+      (await request(server).delete(`${base}/nope/permanent`)).status,
+    ).toBe(400);
   });
 
   it("anonymises the consultant and removes their profile", async () => {
@@ -422,7 +424,7 @@ describe("DELETE /api/v1/consultants/:id/permanent", () => {
     const anonymised = { ...consultant, status: "deleted" };
     fakeDb.once(/^update "users"/, [anonymised]);
 
-    const res = await request(app).delete(`${target}/permanent`);
+    const res = await request(server).delete(`${target}/permanent`);
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual(anonymised);
@@ -446,7 +448,7 @@ describe("DELETE /api/v1/consultants/:id/permanent", () => {
 
   it("404 for an unknown consultant", async () => {
     signInAs("admin");
-    const res = await request(app).delete(`${target}/permanent`);
+    const res = await request(server).delete(`${target}/permanent`);
     expect(res.status).toBe(404);
     expect(fakeDb.writes).toHaveLength(1);
   });
@@ -455,14 +457,16 @@ describe("DELETE /api/v1/consultants/:id/permanent", () => {
 describe("status changes", () => {
   it("400 on a non-uuid id", async () => {
     signInAs("admin");
-    expect((await request(app).post(`${base}/x/deactivate`)).status).toBe(400);
+    expect((await request(server).post(`${base}/x/deactivate`)).status).toBe(
+      400,
+    );
   });
 
   it("deactivates an active consultant", async () => {
     signInAs("admin");
     fakeDb.queue(consultant, [{ ...consultant, status: "inactive" }]);
 
-    const res = await request(app).post(`${target}/deactivate`);
+    const res = await request(server).post(`${target}/deactivate`);
 
     expect(res.status).toBe(200);
     expect(res.body.status).toBe("inactive");
@@ -480,7 +484,7 @@ describe("status changes", () => {
     async (found) => {
       signInAs("admin");
       if (found) fakeDb.queue(found);
-      const res = await request(app).post(`${target}/deactivate`);
+      const res = await request(server).post(`${target}/deactivate`);
       expect(res.status).toBe(404);
       expect(fakeDb.writes).toHaveLength(0);
     },
@@ -490,7 +494,7 @@ describe("status changes", () => {
     signInAs("admin");
     fakeDb.queue({ ...consultant, status: "inactive" }, [consultant]);
 
-    const res = await request(app).post(`${target}/activate`);
+    const res = await request(server).post(`${target}/activate`);
 
     expect(res.status).toBe(200);
     expect(fakeDb.queries[0]!.params).toEqual(
@@ -507,7 +511,7 @@ describe("status changes", () => {
     async (found) => {
       signInAs("admin");
       if (found) fakeDb.queue(found);
-      const res = await request(app).post(`${target}/activate`);
+      const res = await request(server).post(`${target}/activate`);
       expect(res.status).toBe(404);
       expect(fakeDb.writes).toHaveLength(0);
     },

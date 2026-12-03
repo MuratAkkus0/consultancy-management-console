@@ -16,8 +16,10 @@ import { fakeDb, type RecordedQuery } from "../../test/fake-db.js";
 import { ids, signInAs, signOut } from "../../test/auth-session.js";
 import { assignmentsController } from "./assignments.controller.js";
 import { assignmentsService } from "./assignments.service.js";
+import { listen } from "../../test/http.js";
 
 const { app } = await import("../../app.js");
+const server = listen(app);
 
 const BASE = "/api/v1/assignments";
 const asgId = ids.entity;
@@ -51,7 +53,7 @@ const adminOnly = [
 
 describe("admin-only guards", () => {
   it.each(adminOnly)("%s %s: 401 without a session", async (method, path) => {
-    const res = await request(app)[method](path).send({});
+    const res = await request(server)[method](path).send({});
     expect(res.status).toBe(401);
     expect(fakeDb.queries).toHaveLength(0);
   });
@@ -62,7 +64,7 @@ describe("admin-only guards", () => {
     ),
   )("%s %s: 403 for %s", async (method, path, role) => {
     signInAs(role);
-    const res = await request(app)[method](path).send({
+    const res = await request(server)[method](path).send({
       consultantId: ids.consultant,
       studentId: ids.student,
       adminNotes: "x",
@@ -93,7 +95,7 @@ describe("POST /api/v1/assignments", () => {
     ["non-array consultantNotes", { ...body, consultantNotes: "not an array" }],
   ])("400 on %s", async (_label, payload) => {
     signInAs("admin");
-    const res = await request(app).post(BASE).send(payload);
+    const res = await request(server).post(BASE).send(payload);
     expect(res.status).toBe(400);
     expect(fakeDb.queries).toHaveLength(0);
   });
@@ -107,7 +109,7 @@ describe("POST /api/v1/assignments", () => {
       .once(/^insert into "consultant_assignments"/, [assignment])
       .once(/^update "applications"/, [{ id: "app-1" }]);
 
-    const res = await request(app).post(BASE).send(body);
+    const res = await request(server).post(BASE).send(body);
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual(assignment);
@@ -140,7 +142,7 @@ describe("POST /api/v1/assignments", () => {
 
   it("404 when the consultant is unknown or inactive", async () => {
     signInAs("admin");
-    const res = await request(app).post(BASE).send(body);
+    const res = await request(server).post(BASE).send(body);
     expect(res.status).toBe(404);
     expect(res.body.error).toBe("Consultant not found.");
     expect(fakeDb.writes).toHaveLength(0);
@@ -151,7 +153,7 @@ describe("POST /api/v1/assignments", () => {
     fakeDb.once(isConsultantLookup, [
       { maxActiveStudents: 3, isAvailable: true },
     ]);
-    const res = await request(app).post(BASE).send(body);
+    const res = await request(server).post(BASE).send(body);
     expect(res.status).toBe(404);
     expect(res.body.error).toBe("Student not found.");
     expect(fakeDb.writes).toHaveLength(0);
@@ -162,7 +164,7 @@ describe("POST /api/v1/assignments", () => {
     fakeDb
       .once(isConsultantLookup, [{ maxActiveStudents: 3, isAvailable: false }])
       .once(isStudentLookup, [{ id: ids.student }]);
-    const res = await request(app).post(BASE).send(body);
+    const res = await request(server).post(BASE).send(body);
     expect(res.status).toBe(409);
     expect(res.body.error).toBe("Consultant is not available.");
     expect(fakeDb.writes).toHaveLength(0);
@@ -174,7 +176,7 @@ describe("POST /api/v1/assignments", () => {
       .once(isConsultantLookup, [{ maxActiveStudents: 2, isAvailable: true }])
       .once(isStudentLookup, [{ id: ids.student }])
       .once(/count\(\*\)/, 2);
-    const res = await request(app).post(BASE).send(body);
+    const res = await request(server).post(BASE).send(body);
     expect(res.status).toBe(409);
     expect(res.body.error).toBe("Consultant is at full capacity.");
     expect(fakeDb.writes).toHaveLength(0);
@@ -187,7 +189,7 @@ describe("POST /api/v1/assignments", () => {
       .once(isStudentLookup, [{ id: ids.student }])
       .once(/count\(\*\)/, 0)
       .once(/^insert into "consultant_assignments"/, uniqueViolation());
-    const res = await request(app).post(BASE).send(body);
+    const res = await request(server).post(BASE).send(body);
     expect(res.status).toBe(409);
     expect(res.body.error).toBe(
       "Student is already assigned to this consultant.",
@@ -219,7 +221,7 @@ describe("POST /api/v1/assignments", () => {
   it("forwards any other error as-is (500)", async () => {
     signInAs("admin");
     fakeDb.once(isConsultantLookup, new Error("connection reset"));
-    const res = await request(app).post(BASE).send(body);
+    const res = await request(server).post(BASE).send(body);
     expect(res.status).toBe(500);
     expect(res.body.error).toBe("Internal server error");
   });
@@ -228,14 +230,14 @@ describe("POST /api/v1/assignments", () => {
 describe("GET /api/v1/assignments", () => {
   it("400 without a studentId or consultantId", async () => {
     signInAs("admin");
-    const res = await request(app).get(BASE);
+    const res = await request(server).get(BASE);
     expect(res.status).toBe(400);
     expect(fakeDb.queries).toHaveLength(0);
   });
 
   it("400 on a non-uuid filter", async () => {
     signInAs("admin");
-    const res = await request(app).get(`${BASE}?studentId=abc`);
+    const res = await request(server).get(`${BASE}?studentId=abc`);
     expect(res.status).toBe(400);
   });
 
@@ -244,7 +246,7 @@ describe("GET /api/v1/assignments", () => {
     const rows = [{ ...assignment, student: { id: ids.student } }];
     fakeDb.queue(rows);
 
-    const res = await request(app).get(
+    const res = await request(server).get(
       `${BASE}?consultantId=${ids.consultant}`,
     );
 
@@ -261,7 +263,7 @@ describe("GET /api/v1/assignments", () => {
     signInAs("admin");
     fakeDb.queue([assignment]);
 
-    const res = await request(app).get(`${BASE}?studentId=${ids.student}`);
+    const res = await request(server).get(`${BASE}?studentId=${ids.student}`);
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual([assignment]);
@@ -274,7 +276,7 @@ describe("GET /api/v1/assignments", () => {
 
   it("consultantId wins when both filters are sent", async () => {
     signInAs("admin");
-    await request(app).get(
+    await request(server).get(
       `${BASE}?consultantId=${ids.consultant}&studentId=${ids.student}`,
     );
     const [q] = fakeDb.queries;
@@ -285,7 +287,7 @@ describe("GET /api/v1/assignments", () => {
   it("surfaces database errors as 500", async () => {
     signInAs("admin");
     fakeDb.queue(new Error("boom"));
-    const res = await request(app).get(`${BASE}?studentId=${ids.student}`);
+    const res = await request(server).get(`${BASE}?studentId=${ids.student}`);
     expect(res.status).toBe(500);
   });
 });
@@ -293,13 +295,15 @@ describe("GET /api/v1/assignments", () => {
 describe("PATCH /api/v1/assignments/:id", () => {
   it("400 on a non-uuid id", async () => {
     signInAs("admin");
-    const res = await request(app).patch(`${BASE}/x`).send({ adminNotes: "a" });
+    const res = await request(server)
+      .patch(`${BASE}/x`)
+      .send({ adminNotes: "a" });
     expect(res.status).toBe(400);
   });
 
   it("400 on an empty body", async () => {
     signInAs("admin");
-    const res = await request(app).patch(byId).send({});
+    const res = await request(server).patch(byId).send({});
     expect(res.status).toBe(400);
     expect(res.body.issues[0].message).toBe(
       "At least one field must be provided.",
@@ -311,7 +315,9 @@ describe("PATCH /api/v1/assignments/:id", () => {
     signInAs("admin");
     fakeDb.queue([{ ...assignment, adminNotes: "note" }]);
 
-    const res = await request(app).patch(byId).send({ adminNotes: " note " });
+    const res = await request(server)
+      .patch(byId)
+      .send({ adminNotes: " note " });
 
     expect(res.status).toBe(200);
     expect(res.body.adminNotes).toBe("note");
@@ -322,7 +328,7 @@ describe("PATCH /api/v1/assignments/:id", () => {
 
   it("404 for an unknown assignment", async () => {
     signInAs("admin");
-    const res = await request(app).patch(byId).send({ adminNotes: "a" });
+    const res = await request(server).patch(byId).send({ adminNotes: "a" });
     expect(res.status).toBe(404);
     expect(res.body.error).toBe("Assignment not found.");
   });
@@ -331,7 +337,7 @@ describe("PATCH /api/v1/assignments/:id", () => {
 describe("DELETE /api/v1/assignments/:id", () => {
   it("400 on a non-uuid id", async () => {
     signInAs("admin");
-    const res = await request(app).delete(`${BASE}/x`);
+    const res = await request(server).delete(`${BASE}/x`);
     expect(res.status).toBe(400);
   });
 
@@ -339,7 +345,7 @@ describe("DELETE /api/v1/assignments/:id", () => {
     signInAs("admin");
     fakeDb.queue([{ ...assignment, deletedAt: "2026-01-01T00:00:00.000Z" }]);
 
-    const res = await request(app).delete(byId);
+    const res = await request(server).delete(byId);
 
     expect(res.status).toBe(200);
     expect(res.body.deletedAt).toBeTruthy();
@@ -351,7 +357,7 @@ describe("DELETE /api/v1/assignments/:id", () => {
 
   it("404 for an unknown or already deleted assignment", async () => {
     signInAs("admin");
-    const res = await request(app).delete(byId);
+    const res = await request(server).delete(byId);
     expect(res.status).toBe(404);
   });
 });
@@ -359,7 +365,7 @@ describe("DELETE /api/v1/assignments/:id", () => {
 describe("DELETE /api/v1/assignments/:id/permanent", () => {
   it("400 on a non-uuid id", async () => {
     signInAs("admin");
-    const res = await request(app).delete(`${BASE}/x/permanent`);
+    const res = await request(server).delete(`${BASE}/x/permanent`);
     expect(res.status).toBe(400);
   });
 
@@ -367,7 +373,7 @@ describe("DELETE /api/v1/assignments/:id/permanent", () => {
     signInAs("admin");
     fakeDb.queue([assignment]);
 
-    const res = await request(app).delete(`${byId}/permanent`);
+    const res = await request(server).delete(`${byId}/permanent`);
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual(assignment);
@@ -378,7 +384,7 @@ describe("DELETE /api/v1/assignments/:id/permanent", () => {
 
   it("404 for an unknown assignment", async () => {
     signInAs("admin");
-    const res = await request(app).delete(`${byId}/permanent`);
+    const res = await request(server).delete(`${byId}/permanent`);
     expect(res.status).toBe(404);
   });
 });

@@ -1,0 +1,122 @@
+// Mailer: nodemailer is mocked, so no SMTP connection is ever opened. Covers
+// the "not configured" guard, transport options, the From header and verify.
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const smtpEnv = {
+  SMTP_HOST: "smtp.example.test",
+  SMTP_PORT: 2525,
+  SMTP_SECURE: false,
+  SMTP_USER: "mailer",
+  SMTP_PASS: "secret",
+  SMTP_FROM: "no-reply@example.test",
+};
+
+const loadMailer = async (env: Partial<typeof smtpEnv>) => {
+  vi.resetModules();
+  const transport = {
+    sendMail: vi.fn(() => Promise.resolve({})),
+    verify: vi.fn(() => Promise.resolve(true)),
+  };
+  const createTransport = vi.fn(() => transport);
+  const log = { warn: vi.fn(), info: vi.fn(), error: vi.fn() };
+  vi.doMock("nodemailer", () => ({ default: { createTransport } }));
+  vi.doMock("../../config/env.js", () => ({ env }));
+  vi.doMock("../logger.js", () => ({ logger: { child: () => log } }));
+  const mailer = await import("./mailer.js");
+  return { mailer, transport, createTransport, log };
+};
+
+const message = {
+  to: "student@example.test",
+  subject: "Hello",
+  text: "hi",
+  html: "<p>hi</p>",
+};
+
+afterEach(() => {
+  vi.doUnmock("nodemailer");
+  vi.doUnmock("../../config/env.js");
+  vi.doUnmock("../logger.js");
+});
+
+describe("mailer without SMTP config", () => {
+  it.each(["SMTP_HOST", "SMTP_USER", "SMTP_PASS", "SMTP_FROM"] as const)(
+    "is not configured when %s is missing",
+    async (key) => {
+      const { mailer } = await loadMailer({ ...smtpEnv, [key]: undefined });
+      expect(mailer.isEmailConfigured).toBe(false);
+    },
+  );
+
+  it("sendMail rejects and never creates a transport", async () => {
+    const { mailer, createTransport } = await loadMailer({});
+
+    await expect(mailer.sendMail(message)).rejects.toThrow(
+      /Email is not configured/,
+    );
+    expect(createTransport).not.toHaveBeenCalled();
+  });
+
+  it("verifyMailer only warns", async () => {
+    const { mailer, createTransport, log } = await loadMailer({});
+
+    await mailer.verifyMailer();
+
+    expect(log.warn).toHaveBeenCalledOnce();
+    expect(createTransport).not.toHaveBeenCalled();
+  });
+});
+
+describe("mailer with SMTP config", () => {
+  it("creates the transport from env once and sends with the configured From", async () => {
+    const { mailer, transport, createTransport } = await loadMailer(smtpEnv);
+    expect(mailer.isEmailConfigured).toBe(true);
+
+    await mailer.sendMail(message);
+    await mailer.sendMail({ ...message, to: ["a@x.test", "b@x.test"] });
+
+    expect(createTransport).toHaveBeenCalledOnce();
+    expect(createTransport).toHaveBeenCalledWith({
+      host: "smtp.example.test",
+      port: 2525,
+      secure: false,
+      auth: { user: "mailer", pass: "secret" },
+    });
+    expect(transport.sendMail).toHaveBeenNthCalledWith(1, {
+      from: "no-reply@example.test",
+      ...message,
+    });
+    expect(transport.sendMail).toHaveBeenNthCalledWith(2, {
+      from: "no-reply@example.test",
+      ...message,
+      to: ["a@x.test", "b@x.test"],
+    });
+  });
+
+  it("propagates a send failure to the caller", async () => {
+    const { mailer, transport } = await loadMailer(smtpEnv);
+    transport.sendMail.mockRejectedValueOnce(new Error("550 rejected"));
+
+    await expect(mailer.sendMail(message)).rejects.toThrow("550 rejected");
+  });
+
+  it("verifyMailer logs success", async () => {
+    const { mailer, transport, log } = await loadMailer(smtpEnv);
+
+    await mailer.verifyMailer();
+
+    expect(transport.verify).toHaveBeenCalledOnce();
+    expect(log.info).toHaveBeenCalledWith("SMTP connection verified");
+    expect(log.error).not.toHaveBeenCalled();
+  });
+
+  it("verifyMailer logs and swallows a verification failure", async () => {
+    const { mailer, transport, log } = await loadMailer(smtpEnv);
+    const err = new Error("ECONNREFUSED");
+    transport.verify.mockRejectedValueOnce(err);
+
+    await expect(mailer.verifyMailer()).resolves.toBeUndefined();
+
+    expect(log.error).toHaveBeenCalledWith({ err }, "SMTP verification failed");
+  });
+});
