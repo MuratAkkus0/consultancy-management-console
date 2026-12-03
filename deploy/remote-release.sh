@@ -46,8 +46,9 @@ export DOCKER_HOST="${DOCKER_HOST:-unix://$XDG_RUNTIME_DIR/docker.sock}"
 export PATH="$HOME/.local/bin:$PATH"
 
 # Caddy fronts the app, so a direct port check only proves half the path.
-APP_PORT=3001
-HEALTH_URL="http://127.0.0.1:$APP_PORT/health"
+# Both come from APP_PORT in shared/.env once it is known to exist (below).
+APP_PORT=""
+HEALTH_URL=""
 
 # This repo owns exactly this one site file, holding both hosts of the
 # installation. The frontend repo deploys no Caddy config.
@@ -156,11 +157,13 @@ render_caddy() {
   fi
 
   CADDY_SRC="$(mktemp)" || return 1
-  # Both hosts passed is_hostname, so they hold no sed metacharacters.
+  # Both hosts passed is_hostname and APP_PORT is digits only, so none of them
+  # holds a sed metacharacter.
   sed -e "s/__WEB_HOST__/$WEB_HOST/g" -e "s/__API_HOST__/$API_HOST/g" \
+    -e "s/__APP_PORT__/$APP_PORT/g" \
     "$CADDY_TEMPLATE" > "$CADDY_SRC" || return 1
 
-  if grep -q '__[A-Z_]*_HOST__' "$CADDY_SRC"; then
+  if grep -q '__[A-Z_]*__' "$CADDY_SRC"; then
     echo "Unrendered placeholder left in the Caddy site file." >&2
     return 1
   fi
@@ -209,9 +212,10 @@ restore_caddy() {
 rollback_release() {
   if [ -z "$PREVIOUS_RELEASE" ]; then
     # First deploy: nothing to go back to. Stop the new release instead of
-    # leaving a broken service restart-looping.
-    echo "No previous release to roll back to; stopping $SERVICE_NAME." >&2
-    systemctl --user stop "$SERVICE_NAME" || true
+    # leaving a broken service restart-looping, and disable it so the next
+    # boot does not start it again.
+    echo "No previous release to roll back to; stopping and disabling $SERVICE_NAME." >&2
+    systemctl --user disable --now "$SERVICE_NAME" >/dev/null 2>&1 || true
     return
   fi
 
@@ -272,6 +276,15 @@ install_units() {
   systemctl --user enable "$SERVICE_NAME" >/dev/null
 }
 
+# install_units enables the service before the backup and the migrations run.
+# If a first deploy stops there, nothing is running yet; disable the unit so
+# the next boot does not start a release that was never checked.
+disable_if_first_deploy() {
+  if [ -z "$PREVIOUS_RELEASE" ]; then
+    systemctl --user disable "$SERVICE_NAME" >/dev/null 2>&1 || true
+  fi
+}
+
 # Runs the release's migration job with exactly the service's environment
 # files, through systemd so the .env is parsed the same way as for the app.
 run_migrations() {
@@ -312,6 +325,18 @@ if [ ! -f "$SHARED_DIR/.env" ]; then
   exit 1
 fi
 
+# The port the backend listens on, read as data (not sourced) from the same
+# .env the service loads; the app's own default is 3001 (src/config/env.ts).
+# Quotes and a trailing CR are stripped the way systemd's EnvironmentFile does.
+APP_PORT="$(sed -n 's/^APP_PORT=//p' "$SHARED_DIR/.env" | tail -n 1 | tr -d "\"'\r ")"
+APP_PORT="${APP_PORT:-3001}"
+if [[ ! "$APP_PORT" =~ ^[0-9]{4,5}$ ]] || [ "$APP_PORT" -gt 65535 ]; then
+  echo "APP_PORT in $SHARED_DIR/.env is not a port number >= 1024." >&2
+  exit 1
+fi
+HEALTH_URL="http://127.0.0.1:$APP_PORT/health"
+echo "Backend port: $APP_PORT"
+
 # Everything below needs the database stack from deploy/infra/install.sh.
 if [ ! -s "$INFRA_ENV" ]; then
   echo "$INFRA_ENV not found: run deploy/infra/install.sh first." >&2
@@ -339,18 +364,31 @@ fi
 # --- release ----------------------------------------------------------------
 
 cd "$RELEASE_DIR"
-npm ci --omit=dev
+# Redeploying the live SHA: npm ci would first delete the node_modules the
+# running process loads from. Same SHA means same lockfile, so keep them.
+if [ "$(readlink -f "$RELEASE_DIR")" = "$PREVIOUS_RELEASE" ] && [ -d node_modules ]; then
+  echo "Release $RELEASE_SHA is already live; keeping its node_modules (no npm ci)."
+else
+  npm ci --omit=dev
+fi
 
 install_units
 
 # The database changes before the code flips, and is never rolled back
 # automatically: a fresh dump first, so a human can restore it if needed.
+# The backup also copies the dump to S3; either failure stops the deploy here.
 echo "Backing up the database before migrating."
-systemctl --user start "$BACKUP_SERVICE"
+if ! systemctl --user start "$BACKUP_SERVICE"; then
+  echo "Pre-migration backup failed; nothing was migrated and the live release is unchanged." >&2
+  echo "See: journalctl --user -u $BACKUP_SERVICE -n 50" >&2
+  disable_if_first_deploy
+  exit 1
+fi
 
 echo "Running database migrations."
 if ! run_migrations; then
   echo "Migration failed or was refused; the live release is unchanged." >&2
+  disable_if_first_deploy
   exit 1
 fi
 

@@ -11,6 +11,7 @@
 #
 # Secrets: the two passwords are generated here on first run and stay on this
 # host (~/apps/consultancy-infra/.env, mode 600). They are never printed.
+# The S3 backup credentials (backup-s3.env, mode 600) must already be there.
 # app.env, also written here, gives the backend DATABASE_URL and AWS_REDIS_URL,
 # so neither has to be in the VPS_ENV_FILE GitHub secret.
 #
@@ -30,6 +31,15 @@ VALKEY_PORT=16379
 umask 077
 install -d -m 700 "$INFRA_DIR"
 install -d -m 755 "$UNIT_DIR"
+
+# Every backup is copied to S3 and fails without these credentials. They are
+# placed by hand, never generated here and never in git: see "Off-host copy"
+# in docs/runbooks/vps-deploy.md. Checked first, so nothing changes without it.
+if [ ! -s "$INFRA_DIR/backup-s3.env" ]; then
+  echo "$INFRA_DIR/backup-s3.env is missing; the backup would fail. See docs/runbooks/vps-deploy.md (Off-host copy)." >&2
+  exit 1
+fi
+chmod 600 "$INFRA_DIR/backup-s3.env"
 
 install -m 600 "$SRC/compose.yaml" "$INFRA_DIR/compose.yaml"
 install -m 700 "$SRC/consultancy-backup" "$INFRA_DIR/consultancy-backup"
