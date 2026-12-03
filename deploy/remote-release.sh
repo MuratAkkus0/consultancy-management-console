@@ -125,10 +125,10 @@ render_caddy() {
     return 1
   fi
 
-  CADDY_SRC="$(mktemp)"
+  CADDY_SRC="$(mktemp)" || return 1
   # Both hosts passed is_hostname, so they hold no sed metacharacters.
   sed -e "s/__WEB_HOST__/$WEB_HOST/g" -e "s/__API_HOST__/$API_HOST/g" \
-    "$CADDY_TEMPLATE" > "$CADDY_SRC"
+    "$CADDY_TEMPLATE" > "$CADDY_SRC" || return 1
 
   if grep -q '__[A-Z_]*_HOST__' "$CADDY_SRC"; then
     echo "Unrendered placeholder left in the Caddy site file." >&2
@@ -151,9 +151,13 @@ update_caddy() {
     return 0
   fi
 
-  CADDY_BACKUP="$(mktemp)"
-  cp "$CADDY_DEST" "$CADDY_BACKUP"
-  cp "$CADDY_SRC" "$CADDY_DEST"
+  local backup
+  backup="$(mktemp)" || return 1
+  # Only arm restore_caddy once the backup is complete; restoring a partial
+  # copy would be worse than leaving the untouched live file alone.
+  cp "$CADDY_DEST" "$backup" || { rm -f "$backup"; return 1; }
+  CADDY_BACKUP="$backup"
+  cp "$CADDY_SRC" "$CADDY_DEST" || return 1
   echo "Caddy config updated."
 
   reload_caddy
