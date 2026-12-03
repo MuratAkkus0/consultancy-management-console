@@ -45,6 +45,8 @@ const db = vi.hoisted(() => ({
   deletes: 0,
   inserts: [] as Record<string, unknown>[],
   insertFails: false,
+  // The conditional UPDATE matches nothing (status already moved on).
+  updateMisses: false,
 }));
 
 vi.mock("../../db/index.js", async (importOriginal) => {
@@ -52,7 +54,8 @@ vi.mock("../../db/index.js", async (importOriginal) => {
   const update = () => ({
     set: (values: Record<string, unknown>) => {
       db.updates.push(values);
-      const result = db.row ? [{ ...db.row, ...values }] : [];
+      const result =
+        db.row && !db.updateMisses ? [{ ...db.row, ...values }] : [];
       const where = () =>
         Object.assign(Promise.resolve(result), {
           returning: () => Promise.resolve(result),
@@ -139,6 +142,7 @@ beforeEach(() => {
   db.deletes = 0;
   db.inserts = [];
   db.insertFails = false;
+  db.updateMisses = false;
 });
 
 describe("invoice confirm upload (F2 parity with documents)", () => {
@@ -250,6 +254,46 @@ describe("invoice confirm upload (F2 parity with documents)", () => {
       expect.objectContaining({ uploadStatus: "uploaded" }),
     );
     expect(s3Mock.commandCalls(HeadObjectCommand)).toHaveLength(0);
+  });
+
+  // AKK-170: the pending-upload cleanup can remove the row between confirm's
+  // read and its UPDATE. The HEAD call is the point in between.
+  it("answers 409 (expired), not success, when the cleanup removed the row meanwhile", async () => {
+    s3Mock.on(HeadObjectCommand).callsFake(() => {
+      db.row = undefined;
+      return {
+        ContentLength: 2048,
+        ContentType: "application/pdf",
+        ServerSideEncryption: "AES256",
+        ETag: CONFIRMED_ETAG,
+      };
+    });
+
+    await expect(confirm()).rejects.toMatchObject({
+      status: 409,
+      message: "This upload has expired. Please start a new upload.",
+    });
+  });
+
+  it("stays idempotent when a parallel confirm won the UPDATE", async () => {
+    s3Mock.on(HeadObjectCommand).callsFake(() => {
+      db.row = {
+        ...pendingInvoice(),
+        uploadStatus: "uploaded",
+        storedEtag: CONFIRMED_ETAG,
+      };
+      db.updateMisses = true;
+      return {
+        ContentLength: 2048,
+        ContentType: "application/pdf",
+        ServerSideEncryption: "AES256",
+        ETag: CONFIRMED_ETAG,
+      };
+    });
+
+    await expect(confirm()).resolves.toEqual(
+      expect.objectContaining({ id: "i1", uploadStatus: "uploaded" }),
+    );
   });
 });
 

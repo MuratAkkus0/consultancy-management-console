@@ -388,7 +388,12 @@ describe("POST /api/v1/invoices/:id/confirm", () => {
 
   it("returns uploaded when a concurrent confirm won the race", async () => {
     signInAs("admin");
-    fakeDb.queue(invoiceRow({ uploadStatus: "pending" }), []);
+    // Read (pending), UPDATE matches 0 rows, re-read finds it uploaded.
+    fakeDb.queue(
+      invoiceRow({ uploadStatus: "pending" }),
+      [],
+      invoiceRow({ uploadStatus: "uploaded" }),
+    );
     headObject.mockResolvedValue(storedMatching);
 
     const res = await request(server).post(path);

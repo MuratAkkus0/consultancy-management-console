@@ -94,3 +94,9 @@ export const checkConfirmedObject = async (
 
 export const STORED_FILE_CHANGED_MESSAGE =
   "The stored file no longer matches the confirmed upload. Please upload it again.";
+
+// Confirm lost a race against the pending-upload cleanup (AKK-170): the row
+// was removed and its key queued for deletion between confirm's read and its
+// update. The client has to start a new upload (409 in both services).
+export const UPLOAD_EXPIRED_MESSAGE =
+  "This upload has expired. Please start a new upload.";
