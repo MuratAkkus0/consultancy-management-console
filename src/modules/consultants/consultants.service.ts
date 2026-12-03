@@ -47,6 +47,14 @@ export const consultantsService = {
   list: async (page: number, limit: number) => {
     const offset = (page - 1) * limit;
 
+    // One filter for the page and the total, so pagination counts exactly
+    // the live consultants the list can return.
+    const where = and(
+      eq(users.role, "consultant"),
+      ne(users.status, "deleted"),
+      ne(users.status, "soft_deleted"),
+    );
+
     const [data, total] = await Promise.all([
       db.query.users.findMany({
         limit,
@@ -55,14 +63,9 @@ export const consultantsService = {
         with: {
           consultantProfile: true,
         },
-        where: (table, { eq, and }) =>
-          and(
-            eq(table.role, "consultant"),
-            ne(table.status, "deleted"),
-            ne(table.status, "soft_deleted"),
-          ),
+        where,
       }),
-      db.$count(consultantProfilesTable),
+      db.$count(users, where),
     ]);
 
     return { data, total };
