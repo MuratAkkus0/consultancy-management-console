@@ -41,6 +41,8 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: "npm"
       - run: npm ci
+      # Errors fail the job; warnings are reported but tolerated for now.
+      - run: npm run lint
       - run: npm run build --if-present
       # Runs the suite with coverage so the thresholds in vitest.config.ts
       # fail the build when coverage drops.
