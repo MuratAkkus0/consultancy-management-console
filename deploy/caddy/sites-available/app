@@ -1,16 +1,26 @@
-# Replace example.com with the installation's domain.
-example.com {
-	reverse_proxy :3000
+# Template. deploy/remote-release.sh renders it before installing it:
+#   __WEB_HOST__  the web app host   (GitHub variable PUBLIC_WEB_HOST)
+#   __API_HOST__  the API host       (GitHub variable PUBLIC_API_HOST)
+# Do not edit the installed copy by hand; the next deploy overwrites it.
+
+__WEB_HOST__ {
+	# The session cookie lives on the web host, so the socket handshake has to
+	# leave from that origin too (see the frontend's hooks/useSocket.ts). Send
+	# it straight to the backend: Next.js rewrites cannot carry a WebSocket.
+	handle /socket.io/* {
+		reverse_proxy :3001
+	}
+
+	handle {
+		reverse_proxy :3000
+	}
+
 	handle_errors {
 		respond "{err.status_code} {err.status_text}"
 	}
 }
 
-www.example.com {
-	redir https://example.com{uri} permanent
-}
-
-api.example.com {
+__API_HOST__ {
 	reverse_proxy :3001
 
 	handle_errors {

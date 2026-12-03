@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Runs ON THE VPS. Streamed via: ssh vps 'bash -s' -- <sha> < this-file
+# Runs ON THE VPS. Streamed via:
+#   ssh vps 'bash -s' -- <sha> <web-host> <api-host> < this-file
 #
 # NEVER use 'set -x' here: the trace would leak env values into the Actions log.
 set -euo pipefail
@@ -8,6 +9,10 @@ set -euo pipefail
 APP_ROOT="/srv/consultancy-backend"
 CURRENT_LINK="$APP_ROOT/current"
 RELEASE_SHA="${1:?"release sha is required"}"
+# Public hostnames of this installation (GitHub variables PUBLIC_WEB_HOST and
+# PUBLIC_API_HOST). They are rendered into the Caddy template below.
+WEB_HOST="${2:?"web host is required"}"
+API_HOST="${3:?"api host is required"}"
 RELEASES_DIR="$APP_ROOT/releases"
 RELEASE_DIR="$RELEASES_DIR/$RELEASE_SHA"
 SHARED_DIR="$APP_ROOT/shared"
@@ -25,12 +30,12 @@ HEALTH_URL="http://127.0.0.1:$APP_PORT/health"
 # split it: one file per repo plus its own symlink in sites-enabled, or the
 # deploys will silently overwrite each other.
 CADDY_SITE="app"
-CADDY_SRC="$RELEASE_DIR/deploy/caddy/sites-available/$CADDY_SITE"
+CADDY_TEMPLATE="$RELEASE_DIR/deploy/caddy/sites-available/$CADDY_SITE"
+CADDY_SRC=""
 CADDY_DEST="/etc/caddy/sites-available/$CADDY_SITE"
 CADDY_BACKUP=""
 
-# Set per installation: the public hostname of the API.
-PUBLIC_HOST="api.example.com"
+PUBLIC_HOST="$API_HOST"
 PUBLIC_HEALTH_URL="https://$PUBLIC_HOST/health"
 
 # An EXIT trap decides the script's exit status whenever the script ends without
@@ -40,8 +45,29 @@ cleanup() {
   if [ -n "$CADDY_BACKUP" ]; then
     rm -f "$CADDY_BACKUP"
   fi
+  if [ -n "$CADDY_SRC" ]; then
+    rm -f "$CADDY_SRC"
+  fi
 }
 trap cleanup EXIT
+
+# A bare DNS name only: anything else (a scheme, a path, a space, a Caddy brace)
+# would change the meaning of the rendered site file.
+is_hostname() {
+  [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$ ]]
+}
+
+for host in "$WEB_HOST" "$API_HOST"; do
+  if ! is_hostname "$host"; then
+    echo "Not a hostname: '$host'. Set PUBLIC_WEB_HOST / PUBLIC_API_HOST to bare host names." >&2
+    exit 1
+  fi
+done
+
+if [ "$WEB_HOST" = "$API_HOST" ]; then
+  echo "PUBLIC_WEB_HOST and PUBLIC_API_HOST must differ." >&2
+  exit 1
+fi
 
 check_health() {
   for attempt in {1..12}; do
@@ -93,11 +119,25 @@ reload_caddy() {
   echo "Caddy reloaded."
 }
 
-update_caddy() {
-  if [ ! -f "$CADDY_SRC" ]; then
-    echo "Caddy site file missing from the release: $CADDY_SRC" >&2
+render_caddy() {
+  if [ ! -f "$CADDY_TEMPLATE" ]; then
+    echo "Caddy site template missing from the release: $CADDY_TEMPLATE" >&2
     return 1
   fi
+
+  CADDY_SRC="$(mktemp)"
+  # Both hosts passed is_hostname, so they hold no sed metacharacters.
+  sed -e "s/__WEB_HOST__/$WEB_HOST/g" -e "s/__API_HOST__/$API_HOST/g" \
+    "$CADDY_TEMPLATE" > "$CADDY_SRC"
+
+  if grep -q '__[A-Z_]*_HOST__' "$CADDY_SRC"; then
+    echo "Unrendered placeholder left in the Caddy site file." >&2
+    return 1
+  fi
+}
+
+update_caddy() {
+  render_caddy || return 1
 
   # The deploy user owns sites-available but not sites-enabled, so it can update
   # an already-enabled site and cannot enable a new one. Enabling stays manual.
