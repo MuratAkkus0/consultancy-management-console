@@ -328,10 +328,10 @@ registerRoute({
   tags: ["Me"],
   summary: "Start a document upload",
   description:
-    "Declares a file (name, type, mime, size) and returns { document, uploadUrl }. The client PUTs the file to uploadUrl (with the same Content-Type) and then confirms. The record stays 'pending' until confirmed.",
+    "Declares a file (name, type, mime, size) and returns { document, uploadUrl, uploadHeaders }. The client PUTs the file to uploadUrl with exactly the uploadHeaders (Content-Type and the signed server-side encryption headers) and then confirms. Confirm returns 422 and discards the upload when the stored file does not match the declared size or type. The record stays 'pending' until confirmed.",
   request: { body: createDocumentSchema },
   responses: {
-    201: { description: "{ document, uploadUrl }" },
+    201: { description: "{ document, uploadUrl, uploadHeaders }" },
     400: { description: "Validation error" },
     404: { description: "Document type not found" },
     403: { description: "Student role required" },
@@ -353,12 +353,16 @@ registerRoute({
   tags: ["Me"],
   summary: "Confirm a document upload",
   description:
-    "Marks the document as uploaded after verifying the object actually exists in storage. Idempotent: confirming an already-uploaded document is a no-op.",
+    "Marks the document as uploaded after verifying the object actually exists in storage. Checks the stored size, type and encryption against the declaration; a mismatch returns 422 and discards the upload. Idempotent: confirming an already-uploaded document is a no-op.",
   request: { params: uuidParamSchema },
   responses: {
     200: { description: "The confirmed document" },
     404: { description: "Document not found" },
     409: { description: "The file has not been uploaded yet" },
+    422: {
+      description:
+        "The stored file does not match the declared size/type; the upload is discarded and must be started again",
+    },
     403: { description: "Student role required" },
     ...AUTH_ERRORS,
   },

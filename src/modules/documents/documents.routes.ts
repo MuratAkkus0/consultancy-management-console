@@ -31,10 +31,10 @@ registerRoute({
   tags: ["Documents"],
   summary: "Upload a document for a student",
   description:
-    "Declares a file (studentId, type, name, mime, size) and returns { document, uploadUrl }. An admin can upload for any student; a consultant only for a student actively assigned to them. The client PUTs the file to uploadUrl and then confirms. Unknown (or, for a consultant, unassigned) students are a 404.",
+    "Declares a file (studentId, type, name, mime, size) and returns { document, uploadUrl, uploadHeaders }. An admin can upload for any student; a consultant only for a student actively assigned to them. The client PUTs the file to uploadUrl with exactly the uploadHeaders and then confirms. Unknown (or, for a consultant, unassigned) students are a 404.",
   request: { body: consultantCreateDocumentSchema },
   responses: {
-    201: { description: "{ document, uploadUrl }" },
+    201: { description: "{ document, uploadUrl, uploadHeaders }" },
     400: { description: "Validation error" },
     403: { description: "Admin or consultant role required" },
     404: { description: "Student or document type not found" },
@@ -57,12 +57,16 @@ registerRoute({
   tags: ["Documents"],
   summary: "Confirm a document upload",
   description:
-    "Marks the document as uploaded after verifying the object exists in storage. An admin can confirm any document; a consultant only documents of their own students. Idempotent.",
+    "Marks the document as uploaded after verifying the object exists in storage and matches the declared size and type (a mismatch returns 422 and discards the upload). An admin can confirm any document; a consultant only documents of their own students. Idempotent.",
   request: { params: uuidParamSchema },
   responses: {
     200: { description: "The confirmed document" },
     404: { description: "Document not found" },
     409: { description: "The file has not been uploaded yet" },
+    422: {
+      description:
+        "The stored file does not match the declared size/type; the upload is discarded and must be started again",
+    },
     403: { description: "Admin or consultant role required" },
     ...AUTH_ERRORS,
   },

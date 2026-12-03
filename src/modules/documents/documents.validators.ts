@@ -4,7 +4,8 @@ import { paginationSchema } from "../../lib/validators.js";
 
 // The declared size is an upper bound for early rejection; a presigned PUT
 // cannot enforce the real size, so this is the client's claim, not a fact.
-const MAX_DOCUMENT_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+// Confirm checks the stored object against it (documents.service).
+export const MAX_DOCUMENT_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 // Allowlist, not a free string: the value is signed into the S3 upload URL,
 // and which formats we accept is a product rule that should be visible here.

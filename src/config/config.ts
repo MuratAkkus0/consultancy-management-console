@@ -22,6 +22,12 @@ export const config = {
       accessKeyId: env.AWS_ACCESS_KEY_ID,
       secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
     },
+    sse: {
+      algorithm: env.S3_SSE_ALGORITHM,
+      // A KMS key id only means something together with aws:kms.
+      kmsKeyId:
+        env.S3_SSE_ALGORITHM === "aws:kms" ? env.S3_SSE_KMS_KEY_ID : undefined,
+    },
   },
 
   s3DeletionWorker: {
