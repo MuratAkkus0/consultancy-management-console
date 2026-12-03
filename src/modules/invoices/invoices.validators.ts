@@ -2,9 +2,9 @@ import z from "zod";
 import { invoiceTypeEnum } from "../../db/schema/invoices.js";
 import { paginationSchema } from "../../lib/validators.js";
 
-// The declared size is the client's claim, not a fact: a presigned PUT cannot
-// enforce the real size. Same early-rejection bound as documents.
-const MAX_INVOICE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+// Early-rejection bound for the declared size, and the content-length-range of
+// the presigned POST policy, so S3 itself refuses larger files. Same as documents.
+export const MAX_INVOICE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 // `amount` is a numeric column (string in the driver), so the validated value
 // is normalised to a 2-decimal string ready for insertion.

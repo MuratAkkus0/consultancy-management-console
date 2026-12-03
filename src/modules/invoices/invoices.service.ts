@@ -20,6 +20,7 @@ import type {
   EditInvoiceDTO,
   InvoiceQuery,
 } from "./invoices.types.js";
+import { MAX_INVOICE_SIZE_BYTES } from "./invoices.validators.js";
 
 // Strips the storage address (fileKey) before a row leaves the service.
 const toResponse = <T extends { fileKey: string }>(invoice: T) => {
@@ -68,7 +69,7 @@ const berlinMonthStart = ({ year, month }: CivilMonth) =>
 
 export const invoicesService = {
   // Step 1 of the upload flow: create the row as "pending" and hand back a
-  // short-lived URL the client PUTs the PDF to. The key is server-generated.
+  // short-lived presigned POST for the PDF. The key is server-generated.
   create: async (data: CreateInvoiceDTO, createdById: string) => {
     const id = randomUUID();
     const fileKey = buildInvoiceKey(data.invoiceDate, id);
@@ -114,7 +115,11 @@ export const invoicesService = {
         throw err;
       });
 
-    const upload = await storage.getUploadUrl(fileKey, data.mimeType);
+    const upload = await storage.getUploadUrl(
+      fileKey,
+      data.mimeType,
+      MAX_INVOICE_SIZE_BYTES,
+    );
 
     return { invoice: toResponse(invoice), ...upload };
   },

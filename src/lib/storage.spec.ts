@@ -15,6 +15,15 @@ const loadStorage = async (env: Record<string, string | undefined> = {}) => {
 const signedHeaders = (url: string) =>
   new URL(url).searchParams.get("X-Amz-SignedHeaders")?.split(";") ?? [];
 
+const MAX = 10 * 1024 * 1024;
+
+interface Policy {
+  expiration: string;
+  conditions: unknown[];
+}
+const decodePolicy = (fields: Record<string, string>): Policy =>
+  JSON.parse(Buffer.from(fields.Policy!, "base64").toString("utf8")) as Policy;
+
 beforeEach(() => s3Mock.reset());
 afterEach(() => vi.unstubAllEnvs());
 
@@ -28,6 +37,7 @@ describe("storage.getUploadUrl", () => {
     const { uploadUrl, uploadHeaders } = await storage.getUploadUrl(
       "private/students/s1/documents/passport-1.pdf",
       "application/pdf",
+      MAX,
     );
 
     expect(signedHeaders(uploadUrl)).toContain("x-amz-server-side-encryption");
@@ -50,6 +60,7 @@ describe("storage.getUploadUrl", () => {
     const { uploadUrl, uploadHeaders } = await storage.getUploadUrl(
       "private/students/s1/documents/passport-1.pdf",
       "image/png",
+      MAX,
     );
 
     expect(signedHeaders(uploadUrl)).toEqual(
@@ -74,6 +85,7 @@ describe("storage.getUploadUrl", () => {
     const { uploadUrl, uploadHeaders } = await storage.getUploadUrl(
       "k",
       "application/pdf",
+      MAX,
     );
 
     expect(signedHeaders(uploadUrl)).not.toContain(
@@ -82,6 +94,78 @@ describe("storage.getUploadUrl", () => {
     expect(uploadHeaders["x-amz-server-side-encryption"]).toBe("AES256");
     expect(uploadHeaders).not.toHaveProperty(
       "x-amz-server-side-encryption-aws-kms-key-id",
+    );
+  });
+});
+
+describe("storage.getUploadUrl presigned POST", () => {
+  it("pins size, Content-Type, SSE and key in the signed policy", async () => {
+    const storage = await loadStorage({
+      S3_SSE_ALGORITHM: undefined,
+      S3_SSE_KMS_KEY_ID: undefined,
+    });
+    const key = "private/students/s1/documents/passport-1.pdf";
+    const before = Date.now();
+
+    const { upload } = await storage.getUploadUrl(key, "application/pdf", MAX);
+
+    expect(upload.fields).toEqual(
+      expect.objectContaining({
+        key,
+        "Content-Type": "application/pdf",
+        "x-amz-server-side-encryption": "AES256",
+        "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+      }),
+    );
+    expect(upload.fields["X-Amz-Signature"]).toMatch(/^[0-9a-f]{64}$/);
+
+    const policy = decodePolicy(upload.fields);
+    expect(policy.conditions).toEqual(
+      expect.arrayContaining([
+        ["content-length-range", 1, MAX],
+        ["eq", "$Content-Type", "application/pdf"],
+        ["eq", "$x-amz-server-side-encryption", "AES256"],
+        { "x-amz-server-side-encryption": "AES256" },
+        { key },
+      ]),
+    );
+    // Expires = URL_TTL_SECONDS (300 s).
+    const ttl = new Date(policy.expiration).getTime() - before;
+    expect(ttl).toBeGreaterThan(290_000);
+    expect(ttl).toBeLessThanOrEqual(301_000);
+  });
+
+  it("uses the caller's size limit", async () => {
+    const storage = await loadStorage();
+
+    const { upload } = await storage.getUploadUrl("k", "image/png", 1234);
+
+    expect(decodePolicy(upload.fields).conditions).toContainEqual([
+      "content-length-range",
+      1,
+      1234,
+    ]);
+  });
+
+  it("pins the KMS key id as a field and condition when configured", async () => {
+    const storage = await loadStorage({
+      S3_SSE_ALGORITHM: "aws:kms",
+      S3_SSE_KMS_KEY_ID: "test-key-id",
+    });
+
+    const { upload } = await storage.getUploadUrl("k", "image/png", MAX);
+
+    expect(upload.fields).toEqual(
+      expect.objectContaining({
+        "x-amz-server-side-encryption": "aws:kms",
+        "x-amz-server-side-encryption-aws-kms-key-id": "test-key-id",
+      }),
+    );
+    expect(decodePolicy(upload.fields).conditions).toEqual(
+      expect.arrayContaining([
+        ["eq", "$x-amz-server-side-encryption", "aws:kms"],
+        ["eq", "$x-amz-server-side-encryption-aws-kms-key-id", "test-key-id"],
+      ]),
     );
   });
 });
