@@ -29,7 +29,12 @@ import createHttpError from "http-errors";
 import { z } from "zod";
 import { buildOpenApiDocument } from "./swagger.js";
 import { registerRoute } from "./lib/openapi.js";
-import { apiLimiter, authLimiter } from "./middleware/rate-limit.middleware.js";
+import {
+  apiLimiter,
+  authGeneralLimiter,
+  authLimiter,
+  sensitiveAuthLimiters,
+} from "./middleware/rate-limit.middleware.js";
 import { requestLogger } from "./middleware/request-logger.middleware.js";
 
 const app = express();
@@ -50,6 +55,10 @@ app.set("trust proxy", env.TRUSTED_PROXY_HOPS);
 app.use(requestLogger);
 
 const authHandler = toNodeHandler(auth);
+app.use("/api/auth", authGeneralLimiter);
+for (const [path, limiter] of sensitiveAuthLimiters) {
+  app.use(path, limiter);
+}
 app.use("/api/auth/sign-in", authLimiter);
 app.use("/api/auth/sign-up", authLimiter);
 app.use("/api/auth/request-password-reset", authLimiter);
