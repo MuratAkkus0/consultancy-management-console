@@ -37,6 +37,16 @@ export default defineConfig({
         "src/server.ts",
       ],
       reporter: ["text", "text-summary", "json-summary", "html"],
+      // CI gate (AKK-185): about 1-2 points under the level reached on
+      // 2026-12-03 (lines 99.3, statements 99.3, functions 98.9, branches
+      // 94.3). Raise them as coverage grows; never lower them to make a
+      // change pass. Floor agreed in AKK-185: lines 60 / branches 45.
+      thresholds: {
+        lines: 98,
+        statements: 98,
+        functions: 97,
+        branches: 92,
+      },
     },
   },
 });
