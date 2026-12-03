@@ -88,13 +88,16 @@ jobs:
           (umask 077; printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key)
 
           # Fail here with a readable message instead of a bare
-          # "error in libcrypto" three steps later. The header lines and the
-          # line count are not secret, so they are safe to print.
+          # "error in libcrypto" three steps later. Diagnostics are limited to
+          # the line count and yes/no marker checks; no key content is printed.
           if ! ssh-keygen -y -P "" -f ~/.ssh/deploy_key > /dev/null 2>&1; then
             echo "VPS_SSH_KEY is not a usable private key." >&2
             echo "  lines:      $(wc -l < ~/.ssh/deploy_key)" >&2
-            echo "  first line: $(head -1 ~/.ssh/deploy_key)" >&2
-            echo "  last line:  $(tail -1 ~/.ssh/deploy_key)" >&2
+            # Never print key content, not even the first or last line: with a
+            # malformed secret those lines can be real key material. Only
+            # yes/no marker checks and the line count go to the log.
+            echo "  starts with -----BEGIN: $(awk 'NR==1 { print (/^-----BEGIN/ ? "yes" : "no"); exit }' ~/.ssh/deploy_key)" >&2
+            echo "  ends with -----END:     $(awk 'END { print (/^-----END/ ? "yes" : "no") }' ~/.ssh/deploy_key)" >&2
             echo "Expected BEGIN/END markers and the original line breaks." >&2
             exit 1
           fi
