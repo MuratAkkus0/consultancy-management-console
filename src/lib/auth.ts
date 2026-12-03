@@ -13,7 +13,6 @@ import { logger } from "./logger.js";
 const log = logger.child({ module: "auth" });
 
 export const auth = betterAuth({
-  experimental: { joins: true },
   baseURL: env.BETTER_AUTH_URL,
   secret: env.BETTER_AUTH_SECRET,
   trustedOrigins: env.ALLOWED_ORIGINS,
@@ -29,7 +28,8 @@ export const auth = betterAuth({
     },
   },
   advanced: {
-    database: { generateId: () => randomUUID() },
+    // better-auth 1.7 moved `experimental.joins` here.
+    database: { generateId: () => randomUUID(), joins: true },
     ...(config.isProd && {
       crossSubDomainCookies: { enabled: true, domain: `.${env.APP_WEB_HOST}` },
     }),
