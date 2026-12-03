@@ -1,0 +1,1 @@
+CREATE INDEX "s3_deletion_queues_next_attempt_at_attempts_idx" ON "s3_deletion_queues" USING btree ("next_attempt_at","attempts");
