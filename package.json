@@ -68,6 +68,7 @@
     "@types/supertest": "^7.2.0",
     "@types/web-push": "^3.6.4",
     "@vitest/coverage-v8": "^4.1.7",
+    "aws-sdk-client-mock": "^4.1.0",
     "drizzle-kit": "^0.31.10",
     "eslint": "^10.4.0",
     "globals": "^17.6.0",

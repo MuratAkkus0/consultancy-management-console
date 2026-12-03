@@ -8,7 +8,9 @@ import {
   documentTypesTable,
   users,
 } from "../../db/index.js";
-import { storage } from "../../lib/storage.js";
+import { logger } from "../../lib/logger.js";
+import { addS3DocumentsToDeletionQueue } from "../../lib/service-helpers.js";
+import { storage, type HeadObjectResult } from "../../lib/storage.js";
 import {
   notifyDocumentReviewed,
   notifyDocumentUploaded,
@@ -20,6 +22,9 @@ import type {
   MyDocumentQuery,
   ReviewDocumentDTO,
 } from "./documents.types.js";
+import { MAX_DOCUMENT_SIZE_BYTES } from "./documents.validators.js";
+
+const log = logger.child({ module: "documents" });
 
 // What API responses expose about a document. documentKey stays internal
 const documentColumns = {
@@ -172,6 +177,102 @@ const FILE_EXT_BY_MIME = {
   "image/png": "png",
 } as const;
 
+// "image/PNG; foo=bar" -> "image/png". S3 stores the Content-Type the client
+// sent; only the media type itself has to match the declaration.
+const mediaType = (value: string | undefined) =>
+  value?.split(";")[0]?.trim().toLowerCase();
+
+// The presigned PUT cannot enforce size or Content-Type, so the stored object
+// is the only fact. Anything above the limit, or not exactly what was
+// declared, or stored without server-side encryption, is rejected.
+const matchesDeclaration = (
+  head: Extract<HeadObjectResult, { exists: true }>,
+  document: { sizeBytes: number; mimeType: string },
+) =>
+  head.contentLength !== undefined &&
+  head.contentLength <= MAX_DOCUMENT_SIZE_BYTES &&
+  head.contentLength === document.sizeBytes &&
+  mediaType(head.contentType) === mediaType(document.mimeType) &&
+  Boolean(head.serverSideEncryption);
+
+// Drop the stored object right away; if S3 fails, the deletion worker
+// (s3_deletion_queues) retries it. With bucket versioning on, either path only
+// adds a delete marker; purging old versions is a bucket lifecycle concern.
+const discardObject = async (documentKey: string) => {
+  try {
+    await storage.deleteObject(documentKey);
+  } catch (err) {
+    log.warn(
+      { objectKey: documentKey, err },
+      "rejected upload: s3 delete failed, queueing",
+    );
+    try {
+      await addS3DocumentsToDeletionQueue([documentKey]);
+    } catch (queueErr) {
+      // The row is already soft-deleted, so the object is unreachable; this
+      // only leaves an orphan for manual cleanup.
+      log.error(
+        { objectKey: documentKey, err: queueErr },
+        "rejected upload: could not queue s3 deletion",
+      );
+    }
+  }
+};
+
+// Step 2 of the upload flow, shared by every role. `scope` carries the role's
+// access rule; everything else is identical. We only believe the client after
+// asking S3 what is really there, otherwise a dishonest or broken client could
+// flip a ghost (or oversized, or mistyped) row to "uploaded".
+const confirmUpload = async (scope: SQL | undefined) => {
+  const document = await db.query.documentsTable.findFirst({ where: scope });
+
+  if (!document) {
+    throw createHttpError(404, "Document not found.");
+  }
+
+  // Confirming twice is not an error — the second call just reports the
+  // state that already holds (idempotent).
+  if (document.status === "uploaded") {
+    return toResponse(document);
+  }
+
+  const head = await storage.headObject(document.documentKey);
+  if (!head.exists) {
+    throw createHttpError(409, "The file has not been uploaded yet.");
+  }
+
+  if (!matchesDeclaration(head, document)) {
+    // Soft-delete the pending row (the status enum has no "rejected" value),
+    // so the client starts a fresh upload. The row goes first: if the S3
+    // delete then fails we have an unreachable orphan, never a live row.
+    await db
+      .update(documentsTable)
+      .set({ deletedAt: new Date() })
+      .where(and(scope, eq(documentsTable.status, "pending")));
+    await discardObject(document.documentKey);
+
+    throw createHttpError(
+      422,
+      "The uploaded file does not match the declared size/type. Please upload it again.",
+    );
+  }
+
+  const [updated] = await db
+    .update(documentsTable)
+    .set({ status: "uploaded" })
+    .where(and(scope, eq(documentsTable.status, "pending")))
+    .returning();
+
+  // 0 row - someone already set that to uploaded. idempotent
+  if (!updated) {
+    return toResponse({ ...document, status: "uploaded" as const });
+  }
+
+  notifyDocumentUploaded(updated);
+
+  return toResponse(updated);
+};
+
 export const documentsService = {
   // Step 1 of the upload flow: validate the intent, create the row as
   // "pending" and hand back a short-lived URL the client PUTs the file to.
@@ -187,9 +288,9 @@ export const documentsService = {
       .values({ ...data, studentId, uploadedById: studentId, documentKey })
       .returning();
 
-    const uploadUrl = await storage.getUploadUrl(documentKey, data.mimeType);
+    const upload = await storage.getUploadUrl(documentKey, data.mimeType);
 
-    return { document: toResponse(document!), uploadUrl };
+    return { document: toResponse(document!), ...upload };
   },
 
   // Same intent flow as createForStudent, but a consultant uploads into an
@@ -218,12 +319,12 @@ export const documentsService = {
       })
       .returning();
 
-    const uploadUrl = await storage.getUploadUrl(
+    const upload = await storage.getUploadUrl(
       documentKey,
       documentData.mimeType,
     );
 
-    return { document: toResponse(document!), uploadUrl };
+    return { document: toResponse(document!), ...upload };
   },
 
   // Same as createForConsultant, but an admin acts on any student — there is no
@@ -248,135 +349,41 @@ export const documentsService = {
       })
       .returning();
 
-    const uploadUrl = await storage.getUploadUrl(
+    const upload = await storage.getUploadUrl(
       documentKey,
       documentData.mimeType,
     );
 
-    return { document: toResponse(document!), uploadUrl };
+    return { document: toResponse(document!), ...upload };
   },
 
-  // Step 2: the client reports the PUT succeeded. We only believe it after
-  // asking S3 whether the object is really there — otherwise a dishonest or
-  // broken client could flip a ghost row to "uploaded".
-  confirmUploadForStudent: async (studentId: string, id: string) => {
-    const scope = and(
-      eq(documentsTable.id, id),
-      eq(documentsTable.studentId, studentId),
-      isNull(documentsTable.deletedAt),
-    );
-
-    const document = await db.query.documentsTable.findFirst({ where: scope });
-
-    if (!document) {
-      throw createHttpError(404, "Document not found.");
-    }
-
-    // Confirming twice is not an error — the second call just reports the
-    // state that already holds (idempotent).
-    if (document.status === "uploaded") {
-      return toResponse(document);
-    }
-
-    const exists = await storage.objectExists(document.documentKey);
-    if (!exists) {
-      throw createHttpError(409, "The file has not been uploaded yet.");
-    }
-
-    const [updated] = await db
-      .update(documentsTable)
-      .set({ status: "uploaded" })
-      .where(and(scope, eq(documentsTable.status, "pending")))
-      .returning();
-
-    // 0 row - someone already set that to uploaded. idempotent
-    if (!updated) {
-      return toResponse({ ...document, status: "uploaded" as const });
-    }
-
-    notifyDocumentUploaded(updated);
-
-    return toResponse(updated);
-  },
+  // Step 2: the client reports the PUT succeeded (see confirmUpload).
+  confirmUploadForStudent: async (studentId: string, id: string) =>
+    confirmUpload(
+      and(
+        eq(documentsTable.id, id),
+        eq(documentsTable.studentId, studentId),
+        isNull(documentsTable.deletedAt),
+      ),
+    ),
 
   // Consultant confirms an upload they started for an assigned student. Scoped
   // by assignment (not by a fixed studentId) so it can only touch documents of
   // the consultant's own students.
-  confirmUploadForConsultant: async (consultantId: string, id: string) => {
-    const scope = and(
-      eq(documentsTable.id, id),
-      isNull(documentsTable.deletedAt),
-      ownedByAssignedStudent(consultantId),
-    );
-
-    const document = await db.query.documentsTable.findFirst({ where: scope });
-
-    if (!document) {
-      throw createHttpError(404, "Document not found.");
-    }
-
-    if (document.status === "uploaded") {
-      return toResponse(document);
-    }
-
-    const exists = await storage.objectExists(document.documentKey);
-    if (!exists) {
-      throw createHttpError(409, "The file has not been uploaded yet.");
-    }
-
-    const [updated] = await db
-      .update(documentsTable)
-      .set({ status: "uploaded" })
-      .where(and(scope, eq(documentsTable.status, "pending")))
-      .returning();
-
-    // 0 row - someone already set that to uploaded. idempotent
-    if (!updated) {
-      return toResponse({ ...document, status: "uploaded" as const });
-    }
-
-    notifyDocumentUploaded(updated);
-
-    return toResponse(updated);
-  },
+  confirmUploadForConsultant: async (consultantId: string, id: string) =>
+    confirmUpload(
+      and(
+        eq(documentsTable.id, id),
+        isNull(documentsTable.deletedAt),
+        ownedByAssignedStudent(consultantId),
+      ),
+    ),
 
   // Admin confirms an upload for any document — scoped by id only.
-  confirmUploadForAdmin: async (id: string) => {
-    const scope = and(
-      eq(documentsTable.id, id),
-      isNull(documentsTable.deletedAt),
-    );
-
-    const document = await db.query.documentsTable.findFirst({ where: scope });
-
-    if (!document) {
-      throw createHttpError(404, "Document not found.");
-    }
-
-    if (document.status === "uploaded") {
-      return toResponse(document);
-    }
-
-    const exists = await storage.objectExists(document.documentKey);
-    if (!exists) {
-      throw createHttpError(409, "The file has not been uploaded yet.");
-    }
-
-    const [updated] = await db
-      .update(documentsTable)
-      .set({ status: "uploaded" })
-      .where(and(scope, eq(documentsTable.status, "pending")))
-      .returning();
-
-    // 0 row - someone already set that to uploaded. idempotent
-    if (!updated) {
-      return toResponse({ ...document, status: "uploaded" as const });
-    }
-
-    notifyDocumentUploaded(updated);
-
-    return toResponse(updated);
-  },
+  confirmUploadForAdmin: async (id: string) =>
+    confirmUpload(
+      and(eq(documentsTable.id, id), isNull(documentsTable.deletedAt)),
+    ),
 
   // The student sees all of their own documents, including pending ones —
   // those are their unfinished uploads, with status telling them so.

@@ -33,6 +33,10 @@ const EnvSchema = z.object({
   AWS_REDIS_URL: z.string(),
   AWS_ACCESS_KEY_ID: z.string(),
   AWS_SECRET_ACCESS_KEY: z.string(),
+  // Server-side encryption signed into every presigned upload URL. AES256 is
+  // SSE-S3; aws:kms uses the bucket's KMS key, or S3_SSE_KMS_KEY_ID when set.
+  S3_SSE_ALGORITHM: z.enum(["AES256", "aws:kms"]).default("AES256"),
+  S3_SSE_KMS_KEY_ID: emptyAsUnset(z.string().optional()),
 
   // SEED
   SEED_ADMIN_EMAIL: z.string().optional(),

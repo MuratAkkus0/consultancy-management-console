@@ -114,9 +114,9 @@ export const invoicesService = {
         throw err;
       });
 
-    const uploadUrl = await storage.getUploadUrl(fileKey, data.mimeType);
+    const upload = await storage.getUploadUrl(fileKey, data.mimeType);
 
-    return { invoice: toResponse(invoice), uploadUrl };
+    return { invoice: toResponse(invoice), ...upload };
   },
 
   // Step 2: verified against S3, idempotent.
