@@ -4,6 +4,7 @@ import express, {
   type NextFunction,
 } from "express";
 import cors from "cors";
+import helmet from "helmet";
 import { auth } from "./lib/auth.js";
 import { toNodeHandler } from "better-auth/node";
 import { env } from "./config/env.js";
@@ -33,6 +34,12 @@ import { apiLimiter, authLimiter } from "./middleware/rate-limit.middleware.js";
 import { requestLogger } from "./middleware/request-logger.middleware.js";
 
 const app = express();
+
+// Security headers (HSTS, nosniff, frame-ancestors/X-Frame-Options,
+// Referrer-Policy, CSP, ...). Helmet also strips X-Powered-By; the explicit
+// disable keeps it off even if helmet's options change.
+app.disable("x-powered-by");
+app.use(helmet());
 
 app.use(
   cors({
@@ -103,12 +110,15 @@ registerRoute({
   },
 });
 
-// Swagger UI
-app.use(
-  "/swagger-ui",
-  swaggerUI.serve,
-  swaggerUI.setup(buildOpenApiDocument()),
-);
+// Swagger UI — development/test only. In production the API surface is not
+// published, so /swagger-ui falls through to the 404 handler.
+if (env.NODE_ENV !== "production") {
+  app.use(
+    "/swagger-ui",
+    swaggerUI.serve,
+    swaggerUI.setup(buildOpenApiDocument()),
+  );
+}
 
 app.get("/health", (_req, res) => {
   res.send("ok").status(200);
