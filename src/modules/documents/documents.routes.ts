@@ -31,10 +31,13 @@ registerRoute({
   tags: ["Documents"],
   summary: "Upload a document for a student",
   description:
-    "Declares a file (studentId, type, name, mime, size) and returns { document, uploadUrl, uploadHeaders }. An admin can upload for any student; a consultant only for a student actively assigned to them. The client PUTs the file to uploadUrl with exactly the uploadHeaders and then confirms. Unknown (or, for a consultant, unassigned) students are a 404.",
+    "Declares a file (studentId, type, name, mime, size) and returns { document, upload: { url, fields } }. An admin can upload for any student; a consultant only for a student actively assigned to them. The client uploads with a multipart/form-data POST to upload.url: every entry of upload.fields as a form field, then the file as the last field named 'file'. S3 enforces the policy itself: files over 10 MB, empty files or a different Content-Type are rejected (400/403) and nothing is stored. There is no presigned PUT. Then the client confirms. Unknown (or, for a consultant, unassigned) students are a 404.",
   request: { body: consultantCreateDocumentSchema },
   responses: {
-    201: { description: "{ document, uploadUrl, uploadHeaders }" },
+    201: {
+      description:
+        "{ document, upload: { url, fields } }",
+    },
     400: { description: "Validation error" },
     403: { description: "Admin or consultant role required" },
     404: { description: "Student or document type not found" },

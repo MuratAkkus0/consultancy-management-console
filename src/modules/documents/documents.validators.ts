@@ -2,9 +2,10 @@ import z from "zod";
 import { documentReviewStatusEnum } from "../../db/index.js";
 import { paginationSchema } from "../../lib/validators.js";
 
-// The declared size is an upper bound for early rejection; a presigned PUT
-// cannot enforce the real size, so this is the client's claim, not a fact.
-// Confirm checks the stored object against it (documents.service).
+// Upper bound for the declared size (early rejection) and the
+// content-length-range of the presigned POST policy, so S3 refuses larger
+// files. Confirm still checks the stored object against the declared size
+// (documents.service).
 export const MAX_DOCUMENT_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 // Allowlist, not a free string: the value is signed into the S3 upload URL,
@@ -37,7 +38,9 @@ export const consultantCreateDocumentSchema = createDocumentSchema.extend({
 // "pending" is deliberately not offered: it is the initial state, a review
 // decision can only move the document forward to accepted or rejected.
 export const reviewDocumentSchema = z.object({
-  reviewStatus: z.enum(documentReviewStatusEnum.enumValues).exclude(["pending"]),
+  reviewStatus: z
+    .enum(documentReviewStatusEnum.enumValues)
+    .exclude(["pending"]),
 });
 
 // --- Query -------------------------------------------------------------------

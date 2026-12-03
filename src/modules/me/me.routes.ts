@@ -321,17 +321,20 @@ router.get(
 
 // Create an upload intent. The file itself never touches this API: the
 // student declares the metadata, gets back the pending document record plus
-// a short-lived presigned URL, and PUTs the file directly to S3.
+// a short-lived presigned URL, and POSTs the file directly to S3.
 registerRoute({
   method: "post",
   path: "/api/v1/me/documents",
   tags: ["Me"],
   summary: "Start a document upload",
   description:
-    "Declares a file (name, type, mime, size) and returns { document, uploadUrl, uploadHeaders }. The client PUTs the file to uploadUrl with exactly the uploadHeaders (Content-Type and the signed server-side encryption headers) and then confirms. Confirm returns 422 and discards the upload when the stored file does not match the declared size or type. The record stays 'pending' until confirmed.",
+    "Declares a file (name, type, mime, size) and returns { document, upload: { url, fields } }. The client uploads with a multipart/form-data POST to upload.url: every entry of upload.fields as a form field, then the file as the last field named 'file'. S3 enforces the policy itself: files over 10 MB, empty files or a different Content-Type are rejected (400/403) and nothing is stored. There is no presigned PUT. Then the client confirms. Confirm returns 422 and discards the upload when the stored file does not match the declared size or type. The record stays 'pending' until confirmed.",
   request: { body: createDocumentSchema },
   responses: {
-    201: { description: "{ document, uploadUrl, uploadHeaders }" },
+    201: {
+      description:
+        "{ document, upload: { url, fields } }",
+    },
     400: { description: "Validation error" },
     404: { description: "Document type not found" },
     403: { description: "Student role required" },

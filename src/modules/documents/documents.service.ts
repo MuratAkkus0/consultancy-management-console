@@ -182,8 +182,8 @@ const FILE_EXT_BY_MIME = {
 const mediaType = (value: string | undefined) =>
   value?.split(";")[0]?.trim().toLowerCase();
 
-// The presigned PUT cannot enforce size or Content-Type, so the stored object
-// is the only fact. Anything above the limit, or not exactly what was
+// Defence in depth behind the presigned POST policy: the stored object is the
+// only fact, not the client's declaration. Anything above the limit, or not exactly what was
 // declared, or stored without server-side encryption, is rejected.
 const matchesDeclaration = (
   head: Extract<HeadObjectResult, { exists: true }>,
@@ -275,7 +275,7 @@ const confirmUpload = async (scope: SQL | undefined) => {
 
 export const documentsService = {
   // Step 1 of the upload flow: validate the intent, create the row as
-  // "pending" and hand back a short-lived URL the client PUTs the file to.
+  // "pending" and hand back a short-lived presigned POST the client uploads the file with.
   // The S3 key is server-generated — a client-chosen key would allow
   // overwriting someone else's object.
   createForStudent: async (studentId: string, data: CreateDocumentDTO) => {
@@ -288,7 +288,11 @@ export const documentsService = {
       .values({ ...data, studentId, uploadedById: studentId, documentKey })
       .returning();
 
-    const upload = await storage.getUploadUrl(documentKey, data.mimeType);
+    const upload = await storage.getUploadUrl(
+      documentKey,
+      data.mimeType,
+      MAX_DOCUMENT_SIZE_BYTES,
+    );
 
     return { document: toResponse(document!), ...upload };
   },
@@ -322,6 +326,7 @@ export const documentsService = {
     const upload = await storage.getUploadUrl(
       documentKey,
       documentData.mimeType,
+      MAX_DOCUMENT_SIZE_BYTES,
     );
 
     return { document: toResponse(document!), ...upload };
@@ -331,7 +336,10 @@ export const documentsService = {
   // assignment to check, only that the student exists. uploadedById records the
   // admin; reviewStatus stays at its "pending" default and is set later via the
   // review endpoint, just like every other upload.
-  createForAdmin: async (adminId: string, data: ConsultantCreateDocumentDTO) => {
+  createForAdmin: async (
+    adminId: string,
+    data: ConsultantCreateDocumentDTO,
+  ) => {
     const { studentId, ...documentData } = data;
 
     await assertStudentExists(studentId);
@@ -352,12 +360,13 @@ export const documentsService = {
     const upload = await storage.getUploadUrl(
       documentKey,
       documentData.mimeType,
+      MAX_DOCUMENT_SIZE_BYTES,
     );
 
     return { document: toResponse(document!), ...upload };
   },
 
-  // Step 2: the client reports the PUT succeeded (see confirmUpload).
+  // Step 2: the client reports the upload succeeded (see confirmUpload).
   confirmUploadForStudent: async (studentId: string, id: string) =>
     confirmUpload(
       and(

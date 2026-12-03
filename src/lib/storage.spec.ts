@@ -1,5 +1,5 @@
-// S3 is never reached: HeadObject goes through aws-sdk-client-mock, and a
-// presigned URL is signed locally with the placeholder credentials from env.
+// S3 is never reached: HeadObject goes through aws-sdk-client-mock, and the
+// presigned POST is signed locally with the placeholder credentials from env.
 import { HeadObjectCommand, NotFound, S3Client } from "@aws-sdk/client-s3";
 import { mockClient } from "aws-sdk-client-mock";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,57 +12,81 @@ const loadStorage = async (env: Record<string, string | undefined> = {}) => {
   return (await import("./storage.js")).storage;
 };
 
-const signedHeaders = (url: string) =>
-  new URL(url).searchParams.get("X-Amz-SignedHeaders")?.split(";") ?? [];
+const MAX = 10 * 1024 * 1024;
+
+interface Policy {
+  expiration: string;
+  conditions: unknown[];
+}
+const decodePolicy = (fields: Record<string, string>): Policy =>
+  JSON.parse(Buffer.from(fields.Policy!, "base64").toString("utf8")) as Policy;
 
 beforeEach(() => s3Mock.reset());
 afterEach(() => vi.unstubAllEnvs());
 
-describe("storage.getUploadUrl", () => {
-  it("signs SSE AES256 into the URL as a header the client must send", async () => {
+describe("storage.getUploadUrl presigned POST", () => {
+  it("returns only the presigned POST, no deprecated PUT", async () => {
+    const storage = await loadStorage();
+
+    const target = await storage.getUploadUrl("k", "application/pdf", MAX);
+
+    expect(Object.keys(target)).toEqual(["upload"]);
+    expect(target).not.toHaveProperty("uploadUrl");
+    expect(target).not.toHaveProperty("uploadHeaders");
+    expect(Object.keys(target.upload).sort()).toEqual(["fields", "url"]);
+    // A POST target is the bucket endpoint, not a signed object URL.
+    expect(target.upload.url).not.toContain("X-Amz-Signature");
+  });
+
+  it("pins size, Content-Type, SSE and key in the signed policy", async () => {
     const storage = await loadStorage({
       S3_SSE_ALGORITHM: undefined,
       S3_SSE_KMS_KEY_ID: undefined,
     });
+    const key = "private/students/s1/documents/passport-1.pdf";
+    const before = Date.now();
 
-    const { uploadUrl, uploadHeaders } = await storage.getUploadUrl(
-      "private/students/s1/documents/passport-1.pdf",
-      "application/pdf",
+    const { upload } = await storage.getUploadUrl(key, "application/pdf", MAX);
+
+    expect(upload.fields).toEqual(
+      expect.objectContaining({
+        key,
+        "Content-Type": "application/pdf",
+        "x-amz-server-side-encryption": "AES256",
+        "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+      }),
     );
+    expect(upload.fields["X-Amz-Signature"]).toMatch(/^[0-9a-f]{64}$/);
 
-    expect(signedHeaders(uploadUrl)).toContain("x-amz-server-side-encryption");
-    // Signed as a header, not hoisted into the query string.
-    expect(
-      new URL(uploadUrl).searchParams.has("x-amz-server-side-encryption"),
-    ).toBe(false);
-    expect(uploadHeaders).toEqual({
-      "Content-Type": "application/pdf",
-      "x-amz-server-side-encryption": "AES256",
-    });
-  });
-
-  it("uses aws:kms and the key id from config when set", async () => {
-    const storage = await loadStorage({
-      S3_SSE_ALGORITHM: "aws:kms",
-      S3_SSE_KMS_KEY_ID: "test-key-id",
-    });
-
-    const { uploadUrl, uploadHeaders } = await storage.getUploadUrl(
-      "private/students/s1/documents/passport-1.pdf",
-      "image/png",
-    );
-
-    expect(signedHeaders(uploadUrl)).toEqual(
+    const policy = decodePolicy(upload.fields);
+    expect(policy.conditions).toEqual(
       expect.arrayContaining([
-        "x-amz-server-side-encryption",
-        "x-amz-server-side-encryption-aws-kms-key-id",
+        ["content-length-range", 1, 10485760],
+        ["eq", "$Content-Type", "application/pdf"],
+        ["eq", "$x-amz-server-side-encryption", "AES256"],
+        { "x-amz-server-side-encryption": "AES256" },
+        { key },
       ]),
     );
-    expect(uploadHeaders).toEqual({
-      "Content-Type": "image/png",
-      "x-amz-server-side-encryption": "aws:kms",
-      "x-amz-server-side-encryption-aws-kms-key-id": "test-key-id",
-    });
+    expect(upload.fields).not.toHaveProperty(
+      "x-amz-server-side-encryption-aws-kms-key-id",
+    );
+    // Expires = URL_TTL_SECONDS (300 s).
+    const ttl = new Date(policy.expiration).getTime() - before;
+    expect(ttl).toBeGreaterThan(290_000);
+    expect(ttl).toBeLessThanOrEqual(301_000);
+  });
+
+  it("uses the caller's size limit", async () => {
+    const storage = await loadStorage();
+
+    const { upload } = await storage.getUploadUrl("k", "image/png", 1234);
+
+    expect(decodePolicy(upload.fields).conditions).toContainEqual([
+      "content-length-range",
+      1,
+      1234,
+    ]);
   });
 
   it("ignores a KMS key id when the algorithm is AES256", async () => {
@@ -71,17 +95,33 @@ describe("storage.getUploadUrl", () => {
       S3_SSE_KMS_KEY_ID: "test-key-id",
     });
 
-    const { uploadUrl, uploadHeaders } = await storage.getUploadUrl(
-      "k",
-      "application/pdf",
-    );
+    const { upload } = await storage.getUploadUrl("k", "application/pdf", MAX);
 
-    expect(signedHeaders(uploadUrl)).not.toContain(
+    expect(upload.fields["x-amz-server-side-encryption"]).toBe("AES256");
+    expect(upload.fields).not.toHaveProperty(
       "x-amz-server-side-encryption-aws-kms-key-id",
     );
-    expect(uploadHeaders["x-amz-server-side-encryption"]).toBe("AES256");
-    expect(uploadHeaders).not.toHaveProperty(
-      "x-amz-server-side-encryption-aws-kms-key-id",
+  });
+
+  it("pins the KMS key id as a field and condition when configured", async () => {
+    const storage = await loadStorage({
+      S3_SSE_ALGORITHM: "aws:kms",
+      S3_SSE_KMS_KEY_ID: "test-key-id",
+    });
+
+    const { upload } = await storage.getUploadUrl("k", "image/png", MAX);
+
+    expect(upload.fields).toEqual(
+      expect.objectContaining({
+        "x-amz-server-side-encryption": "aws:kms",
+        "x-amz-server-side-encryption-aws-kms-key-id": "test-key-id",
+      }),
+    );
+    expect(decodePolicy(upload.fields).conditions).toEqual(
+      expect.arrayContaining([
+        ["eq", "$x-amz-server-side-encryption", "aws:kms"],
+        ["eq", "$x-amz-server-side-encryption-aws-kms-key-id", "test-key-id"],
+      ]),
     );
   });
 });
