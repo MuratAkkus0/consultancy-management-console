@@ -4,8 +4,8 @@ import { paginationSchema } from "../../lib/validators.js";
 
 // Upper bound for the declared size (early rejection) and the
 // content-length-range of the presigned POST policy, so S3 refuses larger
-// files. The deprecated PUT cannot enforce it; confirm still checks the stored
-// object against the declared size (documents.service).
+// files. Confirm still checks the stored object against the declared size
+// (documents.service).
 export const MAX_DOCUMENT_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 // Allowlist, not a free string: the value is signed into the S3 upload URL,

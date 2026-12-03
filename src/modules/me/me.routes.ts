@@ -328,12 +328,12 @@ registerRoute({
   tags: ["Me"],
   summary: "Start a document upload",
   description:
-    "Declares a file (name, type, mime, size) and returns { document, upload: { url, fields }, uploadUrl, uploadHeaders }. The client uploads with a multipart/form-data POST to upload.url: every entry of upload.fields as a form field, then the file as the last field named 'file'. S3 enforces the policy itself: files over 10 MB, empty files or a different Content-Type are rejected (400/403) and nothing is stored. Deprecated during rollout: uploadUrl/uploadHeaders still allow a PUT with exactly those headers; S3 cannot cap its size, confirm verifies it. Then the client confirms. Confirm returns 422 and discards the upload when the stored file does not match the declared size or type. The record stays 'pending' until confirmed.",
+    "Declares a file (name, type, mime, size) and returns { document, upload: { url, fields } }. The client uploads with a multipart/form-data POST to upload.url: every entry of upload.fields as a form field, then the file as the last field named 'file'. S3 enforces the policy itself: files over 10 MB, empty files or a different Content-Type are rejected (400/403) and nothing is stored. There is no presigned PUT. Then the client confirms. Confirm returns 422 and discards the upload when the stored file does not match the declared size or type. The record stays 'pending' until confirmed.",
   request: { body: createDocumentSchema },
   responses: {
     201: {
       description:
-        "{ document, upload: { url, fields }, uploadUrl (deprecated), uploadHeaders (deprecated) }",
+        "{ document, upload: { url, fields } }",
     },
     400: { description: "Validation error" },
     404: { description: "Document type not found" },

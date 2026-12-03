@@ -182,8 +182,8 @@ const FILE_EXT_BY_MIME = {
 const mediaType = (value: string | undefined) =>
   value?.split(";")[0]?.trim().toLowerCase();
 
-// The presigned PUT cannot enforce size or Content-Type, so the stored object
-// is the only fact. Anything above the limit, or not exactly what was
+// Defence in depth behind the presigned POST policy: the stored object is the
+// only fact, not the client's declaration. Anything above the limit, or not exactly what was
 // declared, or stored without server-side encryption, is rejected.
 const matchesDeclaration = (
   head: Extract<HeadObjectResult, { exists: true }>,

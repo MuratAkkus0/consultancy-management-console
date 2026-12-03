@@ -44,7 +44,7 @@ vi.mock("./documents.notifications.js", () => ({
 const { documentsService } = await import("./documents.service.js");
 
 describe("documentsService.createForStudent", () => {
-  it("returns the presigned POST and keeps the deprecated PUT fields", async () => {
+  it("returns only the presigned POST, without the deprecated PUT", async () => {
     const result = await documentsService.createForStudent("s1", {
       documentName: "passport.pdf",
       documentTypeId: "t1",
@@ -64,13 +64,12 @@ describe("documentsService.createForStudent", () => {
       expect.arrayContaining([
         ["content-length-range", 1, MAX],
         ["eq", "$Content-Type", "application/pdf"],
+        ["eq", "$x-amz-server-side-encryption", "AES256"],
       ]),
     );
 
-    // Backward compatible during rollout.
-    expect(result.uploadUrl).toEqual(expect.any(String));
-    expect(result.uploadHeaders).toEqual(
-      expect.objectContaining({ "Content-Type": "application/pdf" }),
-    );
+    expect(Object.keys(result).sort()).toEqual(["document", "upload"]);
+    expect(result).not.toHaveProperty("uploadUrl");
+    expect(result).not.toHaveProperty("uploadHeaders");
   });
 });

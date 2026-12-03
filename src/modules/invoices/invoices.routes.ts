@@ -30,12 +30,12 @@ registerRoute({
   tags: ["Invoices"],
   summary: "Create an invoice and get an upload URL",
   description:
-    "Declares an invoice (income or expense) and its PDF, and returns { invoice, upload: { url, fields }, uploadUrl, uploadHeaders }. The client uploads with a multipart/form-data POST to upload.url: every entry of upload.fields as a form field, then the file as the last field named 'file'. S3 enforces the policy itself: files over 10 MB, empty files or a different Content-Type are rejected (400/403) and nothing is stored. Deprecated during rollout: uploadUrl/uploadHeaders still allow a PUT with exactly those headers; S3 cannot cap its size, confirm verifies it. Then the client confirms. invoiceNumber is required for income and optional for expense; blank values count as missing. Numbers are globally unique, including those of soft-deleted invoices; only an abandoned upload (pending, never confirmed, presigned URL expired) releases its number, and a new create with that number replaces it. A still-fresh pending upload with the same number returns 409 (in progress). currency defaults to EUR.",
+    "Declares an invoice (income or expense) and its PDF, and returns { invoice, upload: { url, fields } }. The client uploads with a multipart/form-data POST to upload.url: every entry of upload.fields as a form field, then the file as the last field named 'file'. S3 enforces the policy itself: files over 10 MB, empty files or a different Content-Type are rejected (400/403) and nothing is stored. There is no presigned PUT. Then the client confirms. invoiceNumber is required for income and optional for expense; blank values count as missing. Numbers are globally unique, including those of soft-deleted invoices; only an abandoned upload (pending, never confirmed, presigned URL expired) releases its number, and a new create with that number replaces it. A still-fresh pending upload with the same number returns 409 (in progress). currency defaults to EUR.",
   request: { body: createInvoiceSchema },
   responses: {
     201: {
       description:
-        "{ invoice, upload: { url, fields }, uploadUrl (deprecated), uploadHeaders (deprecated) }",
+        "{ invoice, upload: { url, fields } }",
     },
     400: { description: "Validation error (e.g. income without a number)" },
     409: { description: "Invoice number already exists" },
