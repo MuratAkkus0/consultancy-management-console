@@ -210,6 +210,16 @@ export const invoicesService = {
       throw createHttpError(409, UPLOAD_EXPIRED_MESSAGE);
     }
 
+    // No ETag means no integrity pin: downloads of this row skip the
+    // changed-object check. Rare (S3 always sends one), so make it visible.
+    // IDs only, never the key or file name (AKK-195).
+    if (!head.etag) {
+      log.warn(
+        { invoiceId: updated.id },
+        "confirm stored no ETag; integrity pin missing for this invoice",
+      );
+    }
+
     return toResponse(updated);
   },
 

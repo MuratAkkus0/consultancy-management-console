@@ -80,6 +80,14 @@ vi.mock("../../db/index.js", async (importOriginal) => {
   };
 });
 
+const log = vi.hoisted(() => ({
+  warn: vi.fn(),
+  error: vi.fn(),
+  info: vi.fn(),
+  debug: vi.fn(),
+}));
+vi.mock("../../lib/logger.js", () => ({ logger: { child: () => log } }));
+
 const notifyUploaded = vi.hoisted(() => vi.fn());
 vi.mock("./documents.notifications.js", () => ({
   notifyDocumentUploaded: notifyUploaded,
@@ -94,7 +102,7 @@ const stored = (over: {
   ContentLength?: number | undefined;
   ContentType?: string | undefined;
   ServerSideEncryption?: "AES256" | "aws:kms" | undefined;
-  ETag?: string;
+  ETag?: string | undefined;
 }) =>
   s3Mock.on(HeadObjectCommand).resolves({
     ContentLength: 2048,
@@ -147,6 +155,8 @@ beforeEach(() => {
   db.insertFails = false;
   db.updateMisses = false;
   notifyUploaded.mockClear();
+  log.warn.mockClear();
+  log.error.mockClear();
 });
 
 describe.each(confirmPaths)("confirm upload (%s)", (_role, confirm) => {
@@ -178,6 +188,34 @@ describe.each(confirmPaths)("confirm upload (%s)", (_role, confirm) => {
 
     await expectRejected(confirm);
     expect(s3Mock.commandCalls(DeleteObjectCommand)).toHaveLength(1);
+  });
+
+  it("warns with IDs only when S3 returns no ETag", async () => {
+    stored({ ETag: undefined });
+
+    const result = await confirm();
+
+    // Behaviour unchanged: confirm succeeds and stores NULL.
+    expect(result).toEqual(
+      expect.objectContaining({ id: "d1", status: "uploaded" }),
+    );
+    expect(db.updates).toEqual([{ status: "uploaded", storedEtag: null }]);
+    expect(log.warn).toHaveBeenCalledOnce();
+    const [fields, message] = log.warn.mock.calls[0]!;
+    // IDs only: no object key, file name or other user data.
+    expect(fields).toEqual({ documentId: "d1", studentId: "s1" });
+    expect(message).toMatch(/no ETag/);
+    expect(JSON.stringify(log.warn.mock.calls)).not.toMatch(
+      /passport|private\//,
+    );
+  });
+
+  it("does not warn when S3 returns an ETag", async () => {
+    stored({});
+
+    await confirm();
+
+    expect(log.warn).not.toHaveBeenCalled();
   });
 
   it("marks a matching object as uploaded", async () => {
