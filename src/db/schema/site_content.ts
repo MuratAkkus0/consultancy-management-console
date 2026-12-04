@@ -1,6 +1,6 @@
 // Public website content (AKK-322): page bodies and the blog. Replaces the
-// Strapi CMS. Rich text is stored as Markdown and sanitized by the frontend
-// when it renders.
+// former headless CMS. Rich text is stored as Markdown and sanitized by the
+// frontend when it renders.
 import {
   index,
   jsonb,
