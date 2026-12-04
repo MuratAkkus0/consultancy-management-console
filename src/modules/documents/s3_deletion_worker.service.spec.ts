@@ -16,9 +16,13 @@ const row = (id: string, attempts = 0): Row => ({
   nextAttemptAt: new Date(0),
 });
 
-// A minimal stand-in for the drizzle query builder: the first claim returns
-// `rows`, later claims return nothing (claimed rows get a lease).
-const loadWorker = async (rows: Row[]) => {
+// A minimal stand-in for the drizzle query builder. By default the first claim
+// returns `rows` and later claims return nothing (claimed rows get a lease);
+// pass `claim` to control every claim (argument: 0-based claim number).
+const loadWorker = async (
+  rows: Row[],
+  claim: (n: number) => Row[] = (n) => (n === 0 ? rows : []),
+) => {
   vi.resetModules();
 
   const log = { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() };
@@ -33,7 +37,7 @@ const loadWorker = async (rows: Row[]) => {
       where: () => ({
         orderBy: () => ({
           limit: () => ({
-            for: () => Promise.resolve(claims++ === 0 ? rows : []),
+            for: () => Promise.resolve(claim(claims++)),
           }),
         }),
       }),
@@ -49,7 +53,7 @@ const loadWorker = async (rows: Row[]) => {
       },
     }),
   });
-  const deleteWhere = vi.fn(() => Promise.resolve());
+  const deleteWhere = vi.fn<() => Promise<void>>(() => Promise.resolve());
 
   vi.doMock("../../db/db.js", () => ({
     db: {
@@ -60,7 +64,14 @@ const loadWorker = async (rows: Row[]) => {
   }));
 
   const worker = await import("./s3_deletion_worker.service.js");
-  return { worker, log, deleteObject, deleteWhere, updates };
+  return {
+    worker,
+    log,
+    deleteObject,
+    deleteWhere,
+    updates,
+    claimCount: () => claims,
+  };
 };
 
 describe("processS3DeletionQueue", () => {
@@ -121,6 +132,7 @@ describe("processS3DeletionQueue", () => {
 
     expect(log.warn).toHaveBeenCalledWith(
       {
+        stage: "s3_delete",
         objectKey: "private/students/a/documents/passport-a.pdf",
         attempts: 2,
         err,
@@ -145,5 +157,79 @@ describe("processS3DeletionQueue", () => {
       },
       "s3 object deletion gave up; row left as dead letter",
     );
+  });
+
+  it("logs a row delete failure as stage row_delete without counting an attempt", async () => {
+    const { worker, log, deleteObject, deleteWhere, updates } =
+      await loadWorker([row("a", 1)]);
+    deleteObject.mockResolvedValue(undefined);
+    const err = new Error("connection terminated");
+    deleteWhere.mockRejectedValueOnce(err);
+
+    await expect(worker.processS3DeletionQueue()).resolves.toBe(0);
+
+    expect(deleteObject).toHaveBeenCalledTimes(1);
+    // Only the claim lease was written: no attempts/lastError/backoff update.
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).not.toHaveProperty("attempts");
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(log.warn).toHaveBeenCalledWith(
+      { stage: "row_delete", id: "a", attempts: 1, err },
+      "s3 deletion queue row delete failed",
+    );
+    expect(log.warn).not.toHaveBeenCalledWith(
+      expect.anything(),
+      "s3 object deletion failed",
+    );
+    expect(log.error).not.toHaveBeenCalled();
+  });
+
+  it("keeps going with the rest of the batch after a row delete failure", async () => {
+    const { worker, deleteObject, deleteWhere } = await loadWorker([
+      row("a"),
+      row("b"),
+    ]);
+    deleteObject.mockResolvedValue(undefined);
+    deleteWhere.mockRejectedValueOnce(new Error("deadlock"));
+
+    await expect(worker.processS3DeletionQueue()).resolves.toBe(1);
+    expect(deleteWhere).toHaveBeenCalledTimes(2);
+  });
+
+  it("finishes the current batch and claims no further batch once aborted", async () => {
+    const BATCH = 50;
+    const fullBatch = (n: number) =>
+      Array.from({ length: BATCH }, (_, i) => row(`${n}-${i}`));
+    // A backlog that never runs dry.
+    const { worker, deleteObject, deleteWhere, claimCount } = await loadWorker(
+      [],
+      fullBatch,
+    );
+    const controller = new AbortController();
+    deleteObject.mockImplementation(() => {
+      // Shutdown arrives in the middle of the first batch.
+      if (deleteObject.mock.calls.length === 10) controller.abort();
+      return Promise.resolve();
+    });
+
+    await expect(
+      worker.processS3DeletionQueue(controller.signal),
+    ).resolves.toBe(BATCH);
+
+    expect(claimCount()).toBe(1);
+    expect(deleteObject).toHaveBeenCalledTimes(BATCH);
+    expect(deleteWhere).toHaveBeenCalledTimes(BATCH);
+  });
+
+  it("claims nothing when the signal is already aborted", async () => {
+    const { worker, deleteObject, claimCount } = await loadWorker([row("a")]);
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(
+      worker.processS3DeletionQueue(controller.signal),
+    ).resolves.toBe(0);
+    expect(claimCount()).toBe(0);
+    expect(deleteObject).not.toHaveBeenCalled();
   });
 });
