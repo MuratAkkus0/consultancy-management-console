@@ -1,15 +1,17 @@
 import type { Request, Response, NextFunction } from "express";
 import type { ZodType } from "zod";
 import createHttpError from "http-errors";
+import {
+  VALIDATION_PARSE_OPTIONS,
+  validationHttpError,
+} from "../lib/validation-errors.js";
 import type { UserRole } from "../db/index.js";
 
 export const validateBody = (schema: ZodType) => {
   return (req: Request, _res: Response, next: NextFunction) => {
-    const result = schema.safeParse(req.body);
+    const result = schema.safeParse(req.body, VALIDATION_PARSE_OPTIONS);
     if (!result.success) {
-      throw createHttpError(400, "Validation failed", {
-        issues: result.error.issues,
-      });
+      throw validationHttpError(result.error, "body");
     }
     // Change request body with parsed and cleaned data
     req.body = result.data;
@@ -29,11 +31,9 @@ export const validateBodyByRole = (
       throw createHttpError(403, "This role cannot edit its profile.");
     }
 
-    const result = schema.safeParse(req.body);
+    const result = schema.safeParse(req.body, VALIDATION_PARSE_OPTIONS);
     if (!result.success) {
-      throw createHttpError(400, "Validation failed", {
-        issues: result.error.issues,
-      });
+      throw validationHttpError(result.error, "body");
     }
     // Change request body with parsed and cleaned data
     req.body = result.data;
@@ -43,11 +43,9 @@ export const validateBodyByRole = (
 
 export const validateQuery = (schema: ZodType) => {
   return (req: Request, _res: Response, next: NextFunction) => {
-    const result = schema.safeParse(req.query);
+    const result = schema.safeParse(req.query, VALIDATION_PARSE_OPTIONS);
     if (!result.success) {
-      throw createHttpError(400, "Validation failed", {
-        issues: result.error.issues,
-      });
+      throw validationHttpError(result.error, "query");
     }
     // In Express 5 `req.query` is a getter-only property, so it cannot be
     // assigned directly; redefine it with the parsed and cleaned data.
@@ -63,11 +61,9 @@ export const validateQuery = (schema: ZodType) => {
 
 export const validateParams = (schema: ZodType) => {
   return (req: Request, _res: Response, next: NextFunction) => {
-    const result = schema.safeParse(req.params);
+    const result = schema.safeParse(req.params, VALIDATION_PARSE_OPTIONS);
     if (!result.success) {
-      throw createHttpError(400, "Validation failed", {
-        issues: result.error.issues,
-      });
+      throw validationHttpError(result.error, "params");
     }
     // Replace request params with parsed and cleaned data. Defined via
     // `Object.defineProperty` to stay consistent with `validateQuery`.

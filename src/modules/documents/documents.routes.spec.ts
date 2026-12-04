@@ -114,7 +114,11 @@ describe("POST /api/v1/documents", () => {
     signInAs("consultant");
     const res = await post().send({ ...validUpload, ...over });
     expect(res.status).toBe(400);
-    expect(res.body.error).toBe("Validation failed");
+    expect(res.body.errors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ field: Object.keys(over)[0] }),
+      ]),
+    );
     expect(fakeDb.queries).toHaveLength(0);
   });
 
