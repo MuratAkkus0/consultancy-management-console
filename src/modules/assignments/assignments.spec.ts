@@ -46,6 +46,7 @@ beforeEach(() => {
 const adminOnly = [
   ["post", BASE],
   ["get", `${BASE}?studentId=${ids.student}`],
+  ["get", `${BASE}/all`],
   ["patch", byId],
   ["delete", byId],
   ["delete", `${byId}/permanent`],
@@ -288,6 +289,55 @@ describe("GET /api/v1/assignments", () => {
     signInAs("admin");
     fakeDb.queue(new Error("boom"));
     const res = await request(server).get(`${BASE}?studentId=${ids.student}`);
+    expect(res.status).toBe(500);
+  });
+});
+
+describe("GET /api/v1/assignments/all", () => {
+  it("lists live assignments with pagination", async () => {
+    signInAs("admin");
+    const row = {
+      id: asgId,
+      consultantId: ids.consultant,
+      studentId: ids.student,
+      createdAt: "2026-01-01T00:00:00.000Z",
+    };
+    fakeDb.queue([row], 7);
+
+    const res = await request(server).get(`${BASE}/all?page=2&limit=5`);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      data: [row],
+      pagination: { page: 2, limit: 5, total: 7 },
+    });
+    const [list, count] = fakeDb.queries;
+    expect(list!.sql).toMatch(/"deleted_at" is null/);
+    expect(list!.sql).toMatch(/order by .*"created_at" asc, .*"id" asc/);
+    expect(list!.params).toEqual(expect.arrayContaining([5, 5]));
+    expect(count!.sql).toMatch(/count\(\*\)/);
+    expect(count!.sql).toMatch(/"deleted_at" is null/);
+  });
+
+  it("defaults to page 1, limit 20", async () => {
+    signInAs("admin");
+    fakeDb.queue([], 0);
+    const res = await request(server).get(`${BASE}/all`);
+    expect(res.status).toBe(200);
+    expect(res.body.pagination).toEqual({ page: 1, limit: 20, total: 0 });
+  });
+
+  it("400 on a limit above 100", async () => {
+    signInAs("admin");
+    const res = await request(server).get(`${BASE}/all?limit=500`);
+    expect(res.status).toBe(400);
+    expect(fakeDb.queries).toHaveLength(0);
+  });
+
+  it("surfaces database errors as 500", async () => {
+    signInAs("admin");
+    fakeDb.queue(new Error("boom"));
+    const res = await request(server).get(`${BASE}/all`);
     expect(res.status).toBe(500);
   });
 });
