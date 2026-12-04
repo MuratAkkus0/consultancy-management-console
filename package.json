@@ -29,6 +29,9 @@
     "seed:admin": "tsx --env-file=.env scripts/seed-admin.ts",
     "seed:languages": "tsx --env-file=.env scripts/seed-languages.ts",
     "seed:site-content": "tsx --env-file=.env scripts/seed-site-content.ts",
+    "seed:demo": "tsx --env-file=.env scripts/seed-demo.ts",
+    "seed:demo:remove": "tsx --env-file=.env scripts/seed-demo-remove.ts",
+    "seed:demo:check": "tsx --env-file=.env scripts/seed-demo-check.ts",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio"
   },
