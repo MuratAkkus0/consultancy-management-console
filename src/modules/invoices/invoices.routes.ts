@@ -10,9 +10,11 @@ import { uuidParamSchema } from "../../lib/validators.js";
 import { registerRoute } from "../../lib/openapi.js";
 import { invoicesController } from "./invoices.controller.js";
 import {
+  confirmFileRecoverySchema,
   createInvoiceSchema,
   editInvoiceSchema,
   invoiceQuerySchema,
+  startFileRecoverySchema,
 } from "./invoices.validators.js";
 
 // All invoice operations are admin-only.
@@ -152,6 +154,70 @@ router.get(
   invoicesController.getDownloadUrl,
 );
 
+// Recover a damaged or missing invoice file (AKK-302)
+registerRoute({
+  method: "post",
+  path: "/api/v1/invoices/:id/file",
+  tags: ["Invoices"],
+  summary: "Start recovering a damaged or missing invoice file",
+  description:
+    "Only for a confirmed invoice whose stored PDF is damaged (its bytes no longer match the confirmed upload; the download answers 409) or missing. Returns { recoveryId, upload: { url, fields } }: a presigned POST for a NEW server-generated key, used exactly like the one from create (max 10 MB, application/pdf). Then call POST /api/v1/invoices/{id}/file/confirm with the recoveryId. Until confirmed, the invoice is unchanged. The old object is never overwritten or deleted, and every recovery is recorded in an audit trail.",
+  request: { params: uuidParamSchema, body: startFileRecoverySchema },
+  responses: {
+    201: { description: "{ recoveryId, upload: { url, fields } }" },
+    400: { description: "Validation error (type, size, name)" },
+    404: { description: "Invoice not found (or soft-deleted)" },
+    409: {
+      description:
+        "The file is intact and cannot be replaced, or the invoice upload was never confirmed",
+    },
+    ...ADMIN_ERRORS,
+  },
+});
+router.post(
+  "/:id/file",
+  requireAuth,
+  requireRole("admin"),
+  validateParams(uuidParamSchema),
+  validateBody(startFileRecoverySchema),
+  invoicesController.startFileRecovery,
+);
+
+registerRoute({
+  method: "post",
+  path: "/api/v1/invoices/:id/file/confirm",
+  tags: ["Invoices"],
+  summary: "Confirm an invoice file recovery",
+  description:
+    "Verifies the new object exactly like the normal confirm (exists, declared size and type, at most 10 MB, server-side encrypted) and then switches the invoice to it. Id, number, amounts and dates do not change. A failed verification changes nothing: the invoice keeps its old file and the recovery stays pending. Returns the updated invoice.",
+  request: { params: uuidParamSchema, body: confirmFileRecoverySchema },
+  responses: {
+    200: { description: "The invoice, now pointing at the recovered file" },
+    400: { description: "Validation error (recoveryId)" },
+    404: {
+      description:
+        "Invoice not found, or no recovery with this id for this invoice",
+    },
+    409: {
+      description:
+        "The file has not been uploaded yet, the recovery is already confirmed, or another recovery changed the invoice file meanwhile (retry)",
+    },
+    422: {
+      description:
+        "The uploaded file does not match the declared size/type; nothing was changed",
+    },
+    ...ADMIN_ERRORS,
+  },
+});
+router.post(
+  "/:id/file/confirm",
+  requireAuth,
+  requireRole("admin"),
+  validateParams(uuidParamSchema),
+  validateBody(confirmFileRecoverySchema),
+  invoicesController.confirmFileRecovery,
+);
+
 // Edit invoice metadata
 registerRoute({
   method: "patch",
@@ -159,7 +225,7 @@ registerRoute({
   tags: ["Invoices"],
   summary: "Edit an invoice",
   description:
-    "Partial update of the metadata; the PDF cannot be replaced. An income invoice must keep an invoice number (checked on the merged result). invoiceNumber may be set to null/blank for an expense.",
+    "Partial update of the metadata. The PDF cannot be replaced through PATCH: a damaged (download answers 409) or missing (404) file is restored with the file recovery flow, POST /api/v1/invoices/{id}/file then POST /api/v1/invoices/{id}/file/confirm. An income invoice must keep an invoice number (checked on the merged result). invoiceNumber may be set to null/blank for an expense.",
   request: { params: uuidParamSchema, body: editInvoiceSchema },
   responses: {
     200: { description: "Invoice updated" },

@@ -12,6 +12,7 @@ export * from "./courses.js";
 export * from "./student_courses.js";
 export * from "./payments.js";
 export * from "./invoices.js";
+export * from "./invoice_file_recoveries.js";
 export * from "./applications.js";
 export * from "./appointments.js";
 export * from "./document_types.js";

@@ -27,6 +27,14 @@ const blankToNull = (v: string) => (v === "" ? null : v);
 
 const invoiceNumberSchema = z.string().trim().max(100);
 
+// The declared PDF: shared by create and by the file recovery (AKK-302), so
+// both accept exactly the same files.
+const invoiceFileShape = {
+  fileName: z.string().trim().min(1).max(255),
+  mimeType: z.literal("application/pdf"),
+  sizeBytes: z.number().int().positive().max(MAX_INVOICE_SIZE_BYTES),
+};
+
 const INCOME_NUMBER_ISSUE = {
   message: "An income invoice requires an invoice number.",
   path: ["invoiceNumber"] as string[],
@@ -41,9 +49,7 @@ export const createInvoiceSchema = z
     amount: amountSchema,
     currency: currencySchema.default("EUR"),
     invoiceDate: z.coerce.date(),
-    fileName: z.string().trim().min(1).max(255),
-    mimeType: z.literal("application/pdf"),
-    sizeBytes: z.number().int().positive().max(MAX_INVOICE_SIZE_BYTES),
+    ...invoiceFileShape,
   })
   .refine(
     (d) => d.type !== "income" || d.invoiceNumber !== undefined,
@@ -71,6 +77,13 @@ export const editInvoiceSchema = z
     (d) => !(d.type === "income" && d.invoiceNumber === null),
     INCOME_NUMBER_ISSUE,
   );
+
+// Replacement PDF for a damaged or missing file (AKK-302).
+export const startFileRecoverySchema = z.object(invoiceFileShape);
+
+export const confirmFileRecoverySchema = z.object({
+  recoveryId: z.uuid(),
+});
 
 export const invoiceQuerySchema = paginationSchema
   .extend({

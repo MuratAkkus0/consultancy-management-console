@@ -5,6 +5,7 @@ import type {
   CreateInvoiceDTO,
   EditInvoiceDTO,
   InvoiceQuery,
+  StartFileRecoveryDTO,
 } from "./invoices.types.js";
 
 export const invoicesController = {
@@ -57,6 +58,44 @@ export const invoicesController = {
       const { id } = req.params as unknown as UuidParam;
       const result = await invoicesService.getDownloadUrl(id);
       res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  startFileRecovery: async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ) => {
+    try {
+      const { id } = req.params as unknown as UuidParam;
+      const data = req.body as unknown as StartFileRecoveryDTO;
+      const result = await invoicesService.startFileRecovery(
+        id,
+        data,
+        req.user!.id,
+      );
+      res.status(201).json(result);
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  confirmFileRecovery: async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ) => {
+    try {
+      const { id } = req.params as unknown as UuidParam;
+      const { recoveryId } = req.body as { recoveryId: string };
+      const invoice = await invoicesService.confirmFileRecovery(
+        id,
+        recoveryId,
+        req.user!.id,
+      );
+      res.json(invoice);
     } catch (err) {
       next(err);
     }
