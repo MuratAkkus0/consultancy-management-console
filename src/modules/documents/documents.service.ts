@@ -591,13 +591,14 @@ export const documentsService = {
     return toResponse(document);
   },
 
-  // The currently-assigned consultant may remove any consultant-uploaded
-  // document in their student's area — their own or a previous consultant's,
-  // so document management follows a reassignment. The student's own uploads
-  // stay out of reach: uploadedById === studentId means a self-upload, so
-  // ne(uploadedById, studentId) keeps those 404 for a consultant. (Only
-  // students and consultants upload today, so "not the student's own" is
-  // exactly "a consultant's".) Soft delete; the S3 object is kept.
+  // A consultant may soft-delete a document only when all of these hold:
+  // they uploaded it themselves (uploadedById = consultantId), it belongs to a
+  // student currently assigned to them, and it is not already deleted.
+  // Documents uploaded by the student, by an admin or by a previous consultant
+  // are off limits; after a reassignment an admin does the cleanup (AKK-200).
+  // Anything outside that scope gets the same 404 as an unknown id, so the
+  // response never reveals that the document exists. Soft delete; the S3
+  // object is kept.
   softDeleteByIdForConsultant: async (consultantId: string, id: string) => {
     const [document] = await db
       .update(documentsTable)
@@ -605,7 +606,7 @@ export const documentsService = {
       .where(
         and(
           eq(documentsTable.id, id),
-          ne(documentsTable.uploadedById, documentsTable.studentId),
+          eq(documentsTable.uploadedById, consultantId),
           isNull(documentsTable.deletedAt),
           ownedByAssignedStudent(consultantId),
         ),
