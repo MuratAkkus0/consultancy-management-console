@@ -173,3 +173,22 @@ export const addS3DocumentsToDeletionQueue = async (
     .insert(s3DeletionQueuesTable)
     .values(objectKeys.map((objectKey) => ({ objectKey })));
 };
+
+// INSERT-precondition guard for admin paths that target a student by id: the
+// user must exist, have the student role and not be (soft-)deleted. 404 keeps
+// a non-student id indistinguishable from an unknown one.
+export const assertStudentExists = async (studentId: string) => {
+  const student = await db.query.users.findFirst({
+    where: and(
+      eq(users.id, studentId),
+      eq(users.role, "student"),
+      ne(users.status, "deleted"),
+      ne(users.status, "soft_deleted"),
+    ),
+    columns: { id: true },
+  });
+
+  if (!student) {
+    throw createHttpError(404, "Student not found.");
+  }
+};

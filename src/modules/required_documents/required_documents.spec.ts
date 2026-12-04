@@ -32,6 +32,8 @@ const REQ_ID = "00000000-0000-4000-8000-0000000000a1";
 const TYPE_A = "00000000-0000-4000-8000-0000000000f1";
 const TYPE_B = "00000000-0000-4000-8000-0000000000f2";
 
+const STUDENT_ROW = { id: ids.student };
+
 const body = {
   studentId: ids.student,
   documentTypeId: TYPE_A,
@@ -90,13 +92,14 @@ describe("POST /api/v1/required-documents", () => {
 
   it("admin gets 404 for an unknown or retired document type", async () => {
     signInAs("admin");
+    fakeDb.queue(STUDENT_ROW);
 
     const res = await create();
 
     expect(res.status).toBe(404);
     expect(res.body.error).toBe("Document type not found.");
-    expect(fakeDb.queries[0]!.params).toContain(TYPE_A);
-    expect(fakeDb.queries[0]!.sql).toMatch(/"deleted_at" is null/);
+    expect(fakeDb.queries[1]!.params).toContain(TYPE_A);
+    expect(fakeDb.queries[1]!.sql).toMatch(/"deleted_at" is null/);
     expect(fakeDb.writes).toHaveLength(0);
     expect(notifyRequested).not.toHaveBeenCalled();
   });
@@ -104,7 +107,7 @@ describe("POST /api/v1/required-documents", () => {
   it("admin requires a document and the student is notified", async () => {
     signInAs("admin");
     const created = requirement();
-    fakeDb.queue({ id: TYPE_A }, [created]);
+    fakeDb.queue(STUDENT_ROW, { id: TYPE_A }, [created]);
 
     const res = await create();
 
@@ -127,6 +130,7 @@ describe("POST /api/v1/required-documents", () => {
   it("409 when the type is already required for the student", async () => {
     signInAs("admin");
     fakeDb.queue(
+      STUDENT_ROW,
       { id: TYPE_A },
       Object.assign(new Error("dup"), { code: "23505" }),
     );
@@ -142,30 +146,58 @@ describe("POST /api/v1/required-documents", () => {
 
   it("other database errors stay a 500", async () => {
     signInAs("admin");
-    fakeDb.queue({ id: TYPE_A }, new Error("connection lost"));
+    fakeDb.queue(STUDENT_ROW, { id: TYPE_A }, new Error("connection lost"));
     expect((await create()).status).toBe(500);
   });
 
-  // BUG: required_documents.service.ts `assign` (admin path) never checks
-  // that studentId is an existing, live student, unlike documents'
-  // createForAdmin (assertStudentExists). An unknown id hits the FK and
-  // surfaces as a 500; a consultant's or deleted user's id is accepted and
-  // a requirement (plus a push) is created for a non-student. Correct
-  // behavior: a students lookup first, 404 and no insert when it misses.
-  it.fails(
-    "BUG: admin can require a document from an unknown/non-student user",
-    async () => {
+  // AKK-201: the admin path checks that studentId is a live student before
+  // inserting, so an unknown id no longer surfaces as an FK 500.
+  it("admin gets 404 (not an FK 500) for an unknown studentId", async () => {
+    signInAs("admin");
+    fakeDb.on(/from "document_types"/, { id: TYPE_A });
+    fakeDb.on(
+      /^insert into "student_required_documents"/,
+      Object.assign(new Error("fk"), { code: "23503" }),
+    );
+
+    const res = await create();
+
+    expect(res.status).toBe(404);
+    expect(res.body.error).toBe("Student not found.");
+    expect(fakeDb.writes).toHaveLength(0);
+    expect(notifyRequested).not.toHaveBeenCalled();
+  });
+
+  // The users lookup itself filters role and status, so a consultant's id or
+  // a (soft-)deleted student's id matches no row, exactly like an unknown id.
+  it.each([
+    ["an unknown user", "00000000-0000-4000-8000-0000000000e1"],
+    ["a consultant", ids.consultant],
+    ["a deleted user", "00000000-0000-4000-8000-0000000000e2"],
+  ])(
+    "admin gets 404 and no notification when studentId is %s",
+    async (_label, studentId) => {
       signInAs("admin");
       fakeDb.on(/from "document_types"/, { id: TYPE_A });
-      fakeDb.on(
-        /^insert into "student_required_documents"/,
-        Object.assign(new Error("fk"), { code: "23503" }),
-      );
 
-      const res = await create();
+      const res = await create({ ...body, studentId });
 
       expect(res.status).toBe(404);
+      expect(res.body.error).toBe("Student not found.");
+      const [lookup] = fakeDb.queries;
+      expect(lookup!.sql).toMatch(/from "users"/);
+      expect(lookup!.sql).toMatch(/"users"\."role" = \$\d+/);
+      expect(lookup!.sql).toMatch(/"users"\."status" <> \$\d+/);
+      expect(lookup!.params).toEqual(
+        expect.arrayContaining([
+          studentId,
+          "student",
+          "deleted",
+          "soft_deleted",
+        ]),
+      );
       expect(fakeDb.writes).toHaveLength(0);
+      expect(notifyRequested).not.toHaveBeenCalled();
     },
   );
 
