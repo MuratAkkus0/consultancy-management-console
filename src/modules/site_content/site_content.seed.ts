@@ -1,6 +1,8 @@
 // Seeds website content from the versioned fixtures in
 // scripts/seed-data/site-content (AKK-322). Insert-only: every row uses
 // ON CONFLICT DO NOTHING, so re-running never overwrites an admin's edits.
+import { readdirSync, readFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import z from "zod";
 import { db } from "../../db/db.js";
 import {
@@ -9,6 +11,7 @@ import {
   sitePagesTable,
 } from "../../db/index.js";
 import type { DbExecutor } from "../../db/types.js";
+import { isLegalPageKey } from "./site_content.constants.js";
 import {
   localeSchema,
   pageContentSchema,
@@ -37,6 +40,41 @@ export interface SeedResult {
   categoriesInserted: number;
   categoriesSkipped: number;
 }
+
+const readJson = (path: string): unknown =>
+  JSON.parse(readFileSync(path, "utf8"));
+
+/**
+ * Reads the fixture layout of scripts/seed-data/site-content:
+ * pages/<pageKey>.json and blog-categories.json. Validation happens later in
+ * parseFixtures, so a broken file still aborts before any write.
+ */
+export const readFixturesFromDir = (dir: string): SiteContentFixtures => {
+  const pagesDir = join(dir, "pages");
+  return {
+    pages: Object.fromEntries(
+      readdirSync(pagesDir)
+        .filter((file) => file.endsWith(".json"))
+        .map((file) => [basename(file, ".json"), readJson(join(pagesDir, file))]),
+    ),
+    categories: readJson(join(dir, "blog-categories.json")),
+  };
+};
+
+/**
+ * Drops the legal pages (impressum, datenschutz, agb). Their fixtures are
+ * placeholders; on a real installation the approved texts come from the
+ * frontend fallback or from an admin, and a seeded published placeholder
+ * would replace them on the public site (AKK-455).
+ */
+export const withoutLegalPages = (
+  fixtures: SiteContentFixtures,
+): SiteContentFixtures => ({
+  ...fixtures,
+  pages: Object.fromEntries(
+    Object.entries(fixtures.pages).filter(([key]) => !isLegalPageKey(key)),
+  ),
+});
 
 // Validates everything first, so a broken fixture aborts before any write.
 export const parseFixtures = (fixtures: SiteContentFixtures) => {

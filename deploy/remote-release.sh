@@ -297,6 +297,19 @@ run_migrations() {
     -- "$(command -v node)" "$RELEASE_DIR/dist/jobs/migrate.js"
 }
 
+# Inserts the default website content that is not there yet (AKK-455). Same
+# environment as the migrations. Insert-only, so it never changes a row an
+# admin has edited.
+run_content_seed() {
+  systemd-run --user --wait --pipe --quiet --collect \
+    --unit="consultancy-seed-content-${RELEASE_SHA:0:12}" \
+    -p WorkingDirectory="$RELEASE_DIR" \
+    -p EnvironmentFile="$SHARED_DIR/.env" \
+    -p EnvironmentFile="$INFRA_ENV" \
+    -p Environment="PATH=$PATH" \
+    -- "$(command -v node)" "$RELEASE_DIR/dist/jobs/seed-site-content.js"
+}
+
 # --- checks -----------------------------------------------------------------
 
 # One deploy at a time, even outside the workflow's concurrency group.
@@ -390,6 +403,15 @@ if ! run_migrations; then
   echo "Migration failed or was refused; the live release is unchanged." >&2
   disable_if_first_deploy
   exit 1
+fi
+
+# Not fatal: the app runs without seeded content (admins can still create every
+# page), and the seed writes nothing when it fails (one transaction).
+if [ -f "$RELEASE_DIR/dist/jobs/seed-site-content.js" ]; then
+  echo "Seeding missing website content."
+  if ! run_content_seed; then
+    echo "WARNING: website content seed failed; continuing. Re-run: node dist/jobs/seed-site-content.js" >&2
+  fi
 fi
 
 ln -sfn "$RELEASE_DIR" "$CURRENT_LINK"

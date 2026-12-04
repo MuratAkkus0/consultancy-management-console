@@ -10,7 +10,12 @@ vi.mock("../../db/db.js", async () =>
 );
 
 import { fakeDb } from "../../test/fake-db.js";
-import { parseFixtures, seedSiteContent } from "./site_content.seed.js";
+import {
+  parseFixtures,
+  readFixturesFromDir,
+  seedSiteContent,
+  withoutLegalPages,
+} from "./site_content.seed.js";
 import { SITE_PAGE_KEYS } from "./site_content.constants.js";
 
 const DATA_DIR = join(process.cwd(), "scripts", "seed-data", "site-content");
@@ -111,5 +116,31 @@ describe("seedSiteContent", () => {
       categoriesSkipped: 0,
     });
     expect(fakeDb.writes).toHaveLength(0);
+  });
+});
+
+describe("readFixturesFromDir / withoutLegalPages (AKK-455)", () => {
+  it("reads the same fixtures as the files on disk", () => {
+    expect(readFixturesFromDir(DATA_DIR)).toEqual(loadFixtures());
+  });
+
+  it("drops only the legal pages", () => {
+    const all = readFixturesFromDir(DATA_DIR);
+    const kept = withoutLegalPages(all);
+    expect(Object.keys(kept.pages).sort()).toEqual(
+      Object.keys(all.pages)
+        .filter((key) => !["impressum", "datenschutz", "agb"].includes(key))
+        .sort(),
+    );
+    expect(kept.categories).toBe(all.categories);
+  });
+
+  it("a release seed writes every non-legal page in all locales and no legal page", async () => {
+    await seedSiteContent(withoutLegalPages(readFixturesFromDir(DATA_DIR)));
+    const nonLegal = SITE_PAGE_KEYS.filter((key) => !["impressum", "datenschutz", "agb"].includes(key));
+    const [pages] = fakeDb.writes;
+    expect(pages!.params.filter((p) => p === "published")).toHaveLength(nonLegal.length * 3);
+    for (const legal of ["impressum", "datenschutz", "agb"]) expect(pages!.params).not.toContain(legal);
+    expect(pages!.params).toContain("about");
   });
 });
