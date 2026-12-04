@@ -48,6 +48,74 @@ jobs:
       # fail the build when coverage drops.
       - run: npm run test:coverage
 
+  # Integration specs (*.db.spec.ts) against a real, throwaway Postgres
+  # (AKK-158/AKK-291). They skip themselves unless TEST_DATABASE_URL is set, so
+  # the build job above stays database-free and keeps its coverage gate; this
+  # job runs only the db specs and fails if any of them is skipped.
+  # S3 is never contacted: the specs mock storage.deleteObject.
+  db-integration:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        # Same image as production (deploy/infra/compose.yaml).
+        image: postgres:18.4-alpine3.23
+        # Test-only throwaway credentials; the container dies with the job.
+        env:
+          POSTGRES_DB: akk_test
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d akk_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      APP_WEB_URL: http://localhost:3000
+      APP_WEB_HOST: localhost
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/akk_test
+      TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/akk_test
+      AWS_REDIS_URL: redis://127.0.0.1:1
+      AWS_STUDENT_DOCUMENTS_BUCKET_NAME: ci-bucket
+      AWS_REGION: eu-central-1
+      AWS_ACCESS_KEY_ID: ci-access-key
+      AWS_SECRET_ACCESS_KEY: ci-secret-key
+      BETTER_AUTH_SECRET: ci-only-not-a-real-secret-0123456789abcdef
+      BETTER_AUTH_URL: http://localhost:3001
+      ALLOWED_ORIGINS: http://localhost:3000
+      TRUSTED_PROXY_HOPS: "0"
+
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.x
+          cache: "npm"
+      - run: npm ci
+      # The app's migrate entry point (npm run db:migrate minus --env-file):
+      # proves the migrations apply cleanly to an empty database. The specs
+      # migrate again themselves, which is a no-op afterwards.
+      - name: Apply migrations
+        run: npx tsx scripts/migrate.ts
+      - name: Run db specs
+        run: npx vitest run --reporter=verbose --reporter=json --outputFile.json=db-specs.json db.spec
+      # A missing TEST_DATABASE_URL turns every db spec into "skipped", which
+      # vitest reports as a pass. Fail instead.
+      - name: Fail if any db spec was skipped
+        run: |
+          node -e '
+            const r = require("./db-specs.json");
+            const files = r.testResults.map((t) => t.name.replace(process.cwd() + "/", ""));
+            console.log("files:", files.join(", "));
+            console.log("passed:", r.numPassedTests, "skipped:", r.numPendingTests + r.numTodoTests, "failed:", r.numFailedTests);
+            if (!files.some((f) => f.endsWith("s3_deletion_worker.db.spec.ts"))) throw new Error("s3_deletion_worker.db.spec.ts did not run");
+            if (r.numPassedTests === 0 || r.numPendingTests + r.numTodoTests > 0) throw new Error("db specs were skipped");
+          '
+
   # The deploy scripts run on the production host; keep them lint-clean.
   # shellcheck is preinstalled on ubuntu-latest.
   shellcheck:

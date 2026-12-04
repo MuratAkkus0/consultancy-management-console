@@ -735,19 +735,35 @@ describe("DELETE /api/v1/documents/:id", () => {
     expect(res.body.error).toBe("Document not found.");
   });
 
-  it("consultant delete is scoped to assigned students and excludes the student's own uploads", async () => {
+  // AKK-200: a consultant may soft-delete only a live document they uploaded
+  // themselves, for a student currently assigned to them. The WHERE must bind
+  // uploaded_by_id to the session's consultant id (never a column comparison
+  // or a client-chosen id), so student-, admin- and previous-consultant
+  // uploads never match.
+  const expectUploaderPinnedToConsultant = (q: {
+    sql: string;
+    params: unknown[];
+  }) => {
+    const match = /"documents"\."uploaded_by_id" = \$(\d+)/.exec(q.sql);
+    expect(match).not.toBeNull();
+    expect(q.params[Number(match![1]) - 1]).toBe(ids.consultant);
+    expect(q.sql).not.toMatch(/"uploaded_by_id" <>/);
+    expect(q.sql).toMatch(/"documents"\."deleted_at" is null/);
+  };
+
+  it("consultant soft-deletes their own upload for an assigned student", async () => {
     signInAs("consultant");
     fakeDb.queue([docRow({ uploadedById: ids.consultant })]);
 
     const res = await remove();
 
     expect(res.status).toBe(200);
+    expect(res.body.id).toBe(DOC_ID);
     const [update] = fakeDb.writes;
     expectConsultantScope(update!);
-    expect(update!.sql).toMatch(
-      /"documents"\."uploaded_by_id" <> "documents"\."student_id"/,
-    );
+    expectUploaderPinnedToConsultant(update!);
     expect(update!.params).toContain(DOC_ID);
+    expect(s3Mock.calls()).toHaveLength(0);
   });
 
   it("consultant gets 404 when nothing in scope matches", async () => {
@@ -757,23 +773,27 @@ describe("DELETE /api/v1/documents/:id", () => {
     expect(s3Mock.calls()).toHaveLength(0);
   });
 
-  // BUG: documents.service.ts softDeleteByIdForConsultant only excludes
-  // self-uploads (uploaded_by_id <> student_id), assuming "not the student's
-  // own is a consultant's". Admins upload too now (createForAdmin), so the
-  // assigned consultant can hide a document the admin placed in the student's
-  // area. The route contract says a consultant may delete only documents they
-  // (a consultant) uploaded. Correct behavior: the WHERE pins the uploader
-  // (to the consultant, or at least to consultant-role users).
-  it.fails(
-    "BUG: consultant soft delete does not exclude admin-uploaded documents",
-    async () => {
+  // The fake DB returns no row because the pinned WHERE cannot match a row
+  // uploaded by someone else; the route must answer the same 404 as an
+  // unknown id and the statement must not name the other uploader.
+  it.each([
+    ["the student's own upload", ids.student],
+    ["an admin-uploaded document", ids.admin],
+    ["a document another (previous) consultant uploaded", ids.otherConsultant],
+  ])(
+    "consultant cannot soft-delete %s (404, uploader pinned to caller)",
+    async (_label, uploader) => {
       signInAs("consultant");
-      fakeDb.queue([docRow({ uploadedById: ids.admin })]);
 
-      await remove();
+      const res = await remove();
 
+      expect(res.status).toBe(404);
+      expect(res.body.error).toBe("Document not found.");
       const [update] = fakeDb.writes;
-      expect(update!.sql).toMatch(/"uploaded_by_id" (=|in) /);
+      expectConsultantScope(update!);
+      expectUploaderPinnedToConsultant(update!);
+      expect(update!.params).not.toContain(uploader);
+      expect(s3Mock.calls()).toHaveLength(0);
     },
   );
 });
