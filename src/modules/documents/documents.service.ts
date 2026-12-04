@@ -6,9 +6,10 @@ import {
   db,
   documentsTable,
   documentTypesTable,
-  users,
+  s3DeletionQueuesTable,
 } from "../../db/index.js";
 import { logger } from "../../lib/logger.js";
+import { assertStudentExists } from "../../lib/service-helpers.js";
 import { storage } from "../../lib/storage.js";
 import {
   checkConfirmedObject,
@@ -98,25 +99,6 @@ const assertStudentAssignedToConsultant = async (
   });
 
   if (!assignment) {
-    throw createHttpError(404, "Student not found.");
-  }
-};
-
-// INSERT-precondition guard for admin uploads: the target must be a real,
-// non-deleted student (admins act on anyone, so there is no assignment to
-// check). Turns a would-be FK violation into a clean 404.
-const assertStudentExists = async (studentId: string) => {
-  const student = await db.query.users.findFirst({
-    where: and(
-      eq(users.id, studentId),
-      eq(users.role, "student"),
-      ne(users.status, "deleted"),
-      ne(users.status, "soft_deleted"),
-    ),
-    columns: { id: true },
-  });
-
-  if (!student) {
     throw createHttpError(404, "Student not found.");
   }
 };
@@ -633,10 +615,11 @@ export const documentsService = {
     return toResponse(document);
   },
 
-  // Hard delete removes the row first, then the S3 object. The order is a
-  // deliberate trade-off: if S3 fails afterwards we leak an orphan object
-  // (harmless, costs cents); the reverse order could leave a live row
-  // pointing at a deleted file, which would break downloads.
+  // Hard delete removes the row first, then the S3 object. The reverse order
+  // could leave a live row pointing at a deleted file, which would break
+  // downloads. If S3 fails afterwards the delete has still happened, so the
+  // admin gets a 200 and the key goes to the s3_deletion_queues worker, which
+  // retries it (AKK-201).
   hardDeleteById: async (id: string) => {
     const [document] = await db
       .delete(documentsTable)
@@ -647,7 +630,29 @@ export const documentsService = {
       throw createHttpError(404, "Document not found.");
     }
 
-    await storage.deleteObject(document.documentKey);
+    const objectKey = document.documentKey;
+    try {
+      await storage.deleteObject(objectKey);
+    } catch (err) {
+      log.warn(
+        { documentId: id, objectKey, err },
+        "hard delete: s3 delete failed, queued for the deletion worker",
+      );
+      try {
+        await db
+          .insert(s3DeletionQueuesTable)
+          .values({ objectKey })
+          .onConflictDoNothing({ target: s3DeletionQueuesTable.objectKey });
+      } catch (queueErr) {
+        // The row is gone, so the object is unreachable; this only leaves an
+        // orphan for manual cleanup. Failing the request would not help: a
+        // retry would answer 404.
+        log.error(
+          { documentId: id, objectKey, err: queueErr },
+          "hard delete: could not queue s3 deletion",
+        );
+      }
+    }
 
     return toResponse(document);
   },

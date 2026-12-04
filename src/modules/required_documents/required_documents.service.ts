@@ -7,6 +7,7 @@ import {
   documentTypesTable,
   studentRequiredDocumentsTable,
 } from "../../db/index.js";
+import { assertStudentExists } from "../../lib/service-helpers.js";
 import type {
   CreateRequiredDocumentDTO,
   RequiredDocumentQuery,
@@ -109,8 +110,11 @@ const insert = async (data: CreateRequiredDocumentDTO, assignedBy: string) => {
 };
 
 export const requiredDocumentsService = {
-  // Admin path: not constrained by assignments.
+  // Admin path: not constrained by assignments, but the target must be a live
+  // student (an unknown, consultant or deleted id is a 404, never a 500 or a
+  // requirement plus push for a non-student).
   assign: async (data: CreateRequiredDocumentDTO, assignedBy: string) => {
+    await assertStudentExists(data.studentId);
     await assertDocumentType(data.documentTypeId);
     return insert(data, assignedBy);
   },

@@ -828,23 +828,43 @@ describe("DELETE /api/v1/documents/:id/permanent", () => {
     });
   });
 
-  // BUG: documents.service.ts hardDeleteById deletes the row, then awaits
-  // storage.deleteObject with no fallback. If S3 fails the row is already
-  // gone but the admin gets a 500 (and may retry into a 404), and the key is
-  // never handed to the s3_deletion_queues worker that exists for exactly
-  // this (discardObject in the same file does queue it). Correct behavior:
-  // answer 200 for the completed delete and queue the key for retry.
-  it.fails(
-    "BUG: hard delete answers 500 and drops the S3 key when S3 fails",
-    async () => {
-      signInAs("admin");
-      s3Mock.on(DeleteObjectCommand).rejects(new Error("SlowDown"));
-      fakeDb.queue([docRow()]);
+  // AKK-201: the row is already gone when S3 fails, so the delete answers
+  // 200 and the key goes to the s3_deletion_queues worker for retry. The S3
+  // error is logged, not returned.
+  it("hard delete answers 200 and queues the S3 key when S3 fails", async () => {
+    signInAs("admin");
+    s3Mock.on(DeleteObjectCommand).rejects(new Error("SlowDown"));
+    fakeDb.queue([docRow()]);
 
-      const res = await purge();
+    const res = await purge();
 
-      expect(res.status).toBe(200);
-      expect(fakeDb.find(/^insert into "s3_deletion_queues"/)).toHaveLength(1);
-    },
-  );
+    expect(res.status).toBe(200);
+    expect(res.body.id).toBe(DOC_ID);
+    expect(JSON.stringify(res.body)).not.toContain("SlowDown");
+    const queued = fakeDb.find(/^insert into "s3_deletion_queues"/);
+    expect(queued).toHaveLength(1);
+    expect(queued[0]!.params).toContain(KEY);
+    expect(queued[0]!.sql).toMatch(/on conflict \("object_key"\) do nothing/);
+  });
+
+  it("hard delete still answers 200 when queueing the failed S3 key fails too", async () => {
+    signInAs("admin");
+    s3Mock.on(DeleteObjectCommand).rejects(new Error("SlowDown"));
+    fakeDb.queue([docRow()]);
+    fakeDb.on(/^insert into "s3_deletion_queues"/, new Error("db down"));
+
+    const res = await purge();
+
+    expect(res.status).toBe(200);
+    expect(res.body.id).toBe(DOC_ID);
+  });
+
+  it("a successful S3 delete queues nothing", async () => {
+    signInAs("admin");
+    s3Mock.on(DeleteObjectCommand).resolves({});
+    fakeDb.queue([docRow()]);
+
+    expect((await purge()).status).toBe(200);
+    expect(fakeDb.find(/s3_deletion_queues/)).toHaveLength(0);
+  });
 });
