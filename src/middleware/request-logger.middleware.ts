@@ -8,8 +8,35 @@ import { logger } from "../lib/logger.js";
 const REQUEST_ID_PATTERN = /^[\w-]{1,64}$/;
 
 // Email links carry one-time tokens in the path and query; a log line must not
-// be enough to reset a password or verify an account.
-const sanitizeUrl = (url: string): string => {
+// be enough to reset a password or verify an account. List filters on the API
+// can be a person's name or email, so those values are masked (AKK-142).
+const MASKED_QUERY_PARAMS = new Set(["search", "q", "email"]);
+
+const maskQuery = (url: string): string => {
+  const start = url.indexOf("?");
+  if (start === -1) return url;
+  const query = url
+    .slice(start + 1)
+    .split("&")
+    .map((pair) => {
+      const eq = pair.indexOf("=");
+      const rawKey = eq === -1 ? pair : pair.slice(0, eq);
+      let key = rawKey;
+      try {
+        key = decodeURIComponent(rawKey.replace(/\+/g, " "));
+      } catch {
+        // A malformed escape is compared as written.
+      }
+      return MASKED_QUERY_PARAMS.has(key.toLowerCase())
+        ? `${rawKey}=[redacted]`
+        : pair;
+    })
+    .join("&");
+  return `${url.slice(0, start)}?${query}`;
+};
+
+export const sanitizeUrl = (url: string): string => {
+  if (url.startsWith("/api/v1/")) return maskQuery(url);
   if (!url.startsWith("/api/auth/")) return url;
   return url
     .replace(/\?.*$/, "")

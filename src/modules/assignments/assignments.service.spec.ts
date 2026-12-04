@@ -126,3 +126,43 @@ describe("getStudentsForConsultant", () => {
     expect(count!.params).toEqual([ids.consultant, "active"]);
   });
 });
+
+// BE-16 (AKK-142): the admin lists name and reach the other party; birth
+// data, phone and account flags stay out of the response. With the
+// relational query builder the selected columns are the response keys, so the
+// SQL is the contract.
+describe("admin assignment lists select only contact columns", () => {
+  const PRIVATE_COLUMNS = [
+    "birth_date",
+    "birth_place",
+    "email_verified",
+    "phone",
+    "passport_number",
+  ];
+
+  it.each([
+    [
+      "getStudentConsultantsForAdmin",
+      () => assignmentsService.getStudentConsultantsForAdmin(ids.student),
+      "consultant",
+    ],
+    [
+      "getConsultantStudentsForAdmin",
+      () => assignmentsService.getConsultantStudentsForAdmin(ids.consultant),
+      "student",
+    ],
+  ] as const)("%s", async (_name, run, relation) => {
+    await run();
+
+    const [q] = fakeDb.queries;
+    expect(q!.kind).toBe("relational");
+    // The joined user is built from an explicit column list.
+    const joined = q!.sql.slice(q!.sql.indexOf(`"${relation}"`));
+    for (const column of ["id", "first_name", "last_name", "email"]) {
+      expect(joined).toContain(`."${column}"`);
+    }
+    for (const column of PRIVATE_COLUMNS) {
+      expect(q!.sql).not.toContain(`"${column}"`);
+    }
+  });
+});
