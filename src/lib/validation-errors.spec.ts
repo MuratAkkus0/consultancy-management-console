@@ -85,12 +85,16 @@ describe("validation error body", () => {
     expect(res.body.error).not.toBe("Validation failed");
     expect(res.body.message).toBe(res.body.error);
     expect(res.body.issues).toBeInstanceOf(Array);
+    // The submitted values are never echoed back.
+    expect(JSON.stringify(res.body)).not.toContain("not-an-email");
     for (const e of res.body.errors) {
-      expect(e).toEqual({
+      expect(e).toMatchObject({
         field: expect.any(String),
         code: expect.any(String),
+        rule: expect.any(String),
         message: expect.any(String),
       });
+      expect(e).not.toHaveProperty("input");
     }
 
     expect(messageFor(res.body, "courseName")).toBe("This field is required.");
@@ -119,6 +123,7 @@ describe("validation error body", () => {
       {
         field: "courseName",
         code: "too_small",
+        rule: "required",
         message: "This field is required.",
       },
     ]);
@@ -130,6 +135,10 @@ describe("validation error body", () => {
     expect(messageFor(long.body, "courseName")).toBe(
       "Must be at most 10 characters.",
     );
+    expect(long.body.errors[0]).toMatchObject({
+      rule: "too_long",
+      params: { max: 10 },
+    });
   });
 
   it("reports a wrong type plainly", async () => {
@@ -137,6 +146,11 @@ describe("validation error body", () => {
       .post("/courses")
       .send({ courseName: "ok", seats: "three" });
     expect(messageFor(res.body, "seats")).toBe("Must be a number.");
+    expect(
+      (res.body as { errors: { field: string; rule: string }[] }).errors.find(
+        (e) => e.field === "seats",
+      )?.rule,
+    ).toBe("invalid_number");
   });
 
   it("keeps a message written on the schema and uses an empty field for object-level errors", async () => {
@@ -146,6 +160,7 @@ describe("validation error body", () => {
       {
         field: "",
         code: "custom",
+        rule: "custom",
         message: "At least one field must be provided.",
       },
     ]);
@@ -156,7 +171,13 @@ describe("validation error body", () => {
     const q = await request(app).get("/courses?page=-1");
     expect(q.status).toBe(400);
     expect(q.body.errors).toEqual([
-      { field: "page", code: "too_small", message: "Must be greater than 0." },
+      {
+        field: "page",
+        code: "too_small",
+        rule: "too_small",
+        params: { min: 0, inclusive: false },
+        message: "Must be greater than 0.",
+      },
     ]);
 
     const p = await request(app).get("/courses/abc");
@@ -165,6 +186,7 @@ describe("validation error body", () => {
       {
         field: "id",
         code: "invalid_format",
+        rule: "invalid_option",
         message: "Select a valid option.",
       },
     ]);

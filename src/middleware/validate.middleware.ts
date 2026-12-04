@@ -2,14 +2,14 @@ import type { Request, Response, NextFunction } from "express";
 import type { ZodType } from "zod";
 import createHttpError from "http-errors";
 import {
-  humanErrorMap,
+  VALIDATION_PARSE_OPTIONS,
   validationHttpError,
 } from "../lib/validation-errors.js";
 import type { UserRole } from "../db/index.js";
 
 export const validateBody = (schema: ZodType) => {
   return (req: Request, _res: Response, next: NextFunction) => {
-    const result = schema.safeParse(req.body, { error: humanErrorMap });
+    const result = schema.safeParse(req.body, VALIDATION_PARSE_OPTIONS);
     if (!result.success) {
       throw validationHttpError(result.error, "body");
     }
@@ -31,7 +31,7 @@ export const validateBodyByRole = (
       throw createHttpError(403, "This role cannot edit its profile.");
     }
 
-    const result = schema.safeParse(req.body, { error: humanErrorMap });
+    const result = schema.safeParse(req.body, VALIDATION_PARSE_OPTIONS);
     if (!result.success) {
       throw validationHttpError(result.error, "body");
     }
@@ -43,7 +43,7 @@ export const validateBodyByRole = (
 
 export const validateQuery = (schema: ZodType) => {
   return (req: Request, _res: Response, next: NextFunction) => {
-    const result = schema.safeParse(req.query, { error: humanErrorMap });
+    const result = schema.safeParse(req.query, VALIDATION_PARSE_OPTIONS);
     if (!result.success) {
       throw validationHttpError(result.error, "query");
     }
@@ -61,7 +61,7 @@ export const validateQuery = (schema: ZodType) => {
 
 export const validateParams = (schema: ZodType) => {
   return (req: Request, _res: Response, next: NextFunction) => {
-    const result = schema.safeParse(req.params, { error: humanErrorMap });
+    const result = schema.safeParse(req.params, VALIDATION_PARSE_OPTIONS);
     if (!result.success) {
       throw validationHttpError(result.error, "params");
     }
