@@ -96,6 +96,11 @@ supplement). Each step can be re-run.
    0 up to date, 4 refused (the database has tables but no
    `drizzle.__drizzle_migrations`), 2 failed, 1 invalid `.env`. Any non-zero
    aborts the deploy before the code changes.
+   Then runs `dist/jobs/seed-site-content.js` the same way (AKK-455): inserts
+   the default website pages and blog categories from `scripts/seed-data`
+   that are not in the database yet (`ON CONFLICT DO NOTHING`, never changes
+   an edited row; legal pages are skipped because their fixtures are
+   placeholders). A failure only prints a warning; nothing is written then.
 6. Flips `current`, restarts the service, checks `http://127.0.0.1:$APP_PORT/health`.
 7. Renders and installs the Caddy site (backup/restore of the previous file,
    full `caddy validate` before every reload), checks the public health URL.
