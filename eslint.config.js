@@ -10,6 +10,8 @@ export default defineConfig([
       "coverage/**",
       "node_modules/**",
       ".claude/**",
+      // Plain JS run by the staging-smoke workflow, outside any tsconfig.
+      ".github/**",
       "*.config.ts",
       "*.config.js",
     ],

@@ -1,0 +1,239 @@
+# Throwaway "staging" for Site Content (AKK-366 / AKK-375).
+#
+# There is no consultancy staging environment, and a VPS staging stack would
+# be a VPS deploy (hard gate). Instead this job brings up the whole stack on
+# the runner and dies with it: Postgres + Valkey service containers, the
+# backend (production build, NODE_ENV=production) and the frontend
+# (`next build`, standalone server as in production). Then it runs checks 1–6
+# and writes a per-item PASS/FAIL table to the job summary.
+#
+# Nothing leaves the runner: no deploy, no AWS call (the cover presigned POST
+# is only inspected; the real upload is deferred to the production smoke), no
+# mail (SMTP is not configured). All credentials below are throwaway values
+# that exist only in this job; there are no repository secrets involved.
+name: Staging smoke (Site Content)
+
+on:
+  workflow_dispatch:
+    inputs:
+      backend_ref:
+        description: "Backend ref (branch, tag or SHA) of MuratAkkus0/consultancy-management-console"
+        required: true
+        default: master
+      frontend_ref:
+        description: "Frontend ref (branch, tag or SHA) of MuratAkkus0/consultancy-management-console-frontend"
+        required: true
+        default: master
+  # Runs on PRs that change the smoke itself, so a change is proven before it
+  # merges.
+  pull_request:
+    branches: ["master"]
+    paths:
+      - ".github/workflows/staging-smoke.yml"
+      - ".github/staging-smoke/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    services:
+      postgres:
+        # Same images as production (deploy/infra/compose.yaml).
+        image: postgres:18.4-alpine3.23
+        env:
+          POSTGRES_DB: smoke
+          POSTGRES_USER: smoke
+          POSTGRES_PASSWORD: smoke
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U smoke -d smoke"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # Two hostnames on 127.0.0.1 (see "Map hostnames"), like app./api. in
+      # production, so the cross-subdomain session cookie works in the browser.
+      SMOKE_WEB_URL: http://app.smoke.test:3010
+      SMOKE_API_URL: http://api.smoke.test:3001
+      SMOKE_RUN_ID: ${{ github.run_id }}
+      SMOKE_RESULTS: ${{ github.workspace }}/out/results.jsonl
+      SMOKE_STATE: ${{ github.workspace }}/out/state.json
+      SMOKE_BACKEND_DIR: ${{ github.workspace }}/backend
+      SMOKE_BACKEND_LOG: ${{ github.workspace }}/out/backend-stdout.log
+      SMOKE_LOG_EXCERPT: ${{ github.workspace }}/out/backend-log-excerpt-redacted.txt
+      SMOKE_SCREENSHOTS: ${{ github.workspace }}/out/screenshots
+      # Throwaway credentials, valid only inside this job.
+      SEED_ADMIN_EMAIL: smoke-admin@smoke.test
+      SEED_ADMIN_PASSWORD: smoke-admin-throwaway-pw-375
+      SMOKE_CONSULTANT_PASSWORD: smoke-consultant-throwaway-pw-375
+
+      # Backend environment (prod-like).
+      NODE_ENV: production
+      APP_PORT: "3001"
+      APP_LISTEN_HOST: 127.0.0.1
+      APP_WEB_URL: http://app.smoke.test:3010
+      APP_WEB_HOST: smoke.test
+      DATABASE_URL: postgresql://smoke:smoke@127.0.0.1:5432/smoke
+      AWS_REDIS_URL: redis://127.0.0.1:6379
+      # Placeholders: presigned POSTs are signed locally and never sent.
+      AWS_STUDENT_DOCUMENTS_BUCKET_NAME: smoke-bucket-not-real
+      AWS_REGION: eu-central-1
+      AWS_ACCESS_KEY_ID: AKIASMOKENOTREAL0000
+      AWS_SECRET_ACCESS_KEY: smoke-not-a-real-secret
+      S3_DELETION_WORKER_ENABLED: "false"
+      PENDING_UPLOAD_CLEANUP_ENABLED: "false"
+      BETTER_AUTH_SECRET: smoke-only-not-a-real-secret-0123456789abcdef
+      BETTER_AUTH_URL: http://api.smoke.test:3001
+      ALLOWED_ORIGINS: http://app.smoke.test:3010
+      TRUSTED_PROXY_HOPS: "0"
+      LOG_LEVEL: info
+      RATE_LIMIT_MAX: "1000"
+
+      # Frontend environment (build and runtime).
+      NEXT_PUBLIC_SITE_URL: http://app.smoke.test:3010
+      NEXT_PUBLIC_BACKEND_URL: http://api.smoke.test:3001
+      NEXT_PUBLIC_SOCKET_URL: http://api.smoke.test:3001
+      BACKEND_URL: http://127.0.0.1:3001
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - name: Check out the smoke scripts (this workflow's commit)
+        uses: actions/checkout@v6
+        with:
+          path: smoke
+          sparse-checkout: .github
+
+      - name: Check out the backend
+        uses: actions/checkout@v6
+        with:
+          repository: MuratAkkus0/consultancy-management-console
+          ref: ${{ inputs.backend_ref || 'master' }}
+          path: backend
+
+      - name: Check out the frontend
+        uses: actions/checkout@v6
+        with:
+          repository: MuratAkkus0/consultancy-management-console-frontend
+          ref: ${{ inputs.frontend_ref || 'master' }}
+          path: frontend
+
+      - name: Record SHAs, map hostnames
+        run: |
+          mkdir -p out
+          echo "SMOKE_BACKEND_SHA=$(git -C backend rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "SMOKE_FRONTEND_SHA=$(git -C frontend rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "127.0.0.1 app.smoke.test api.smoke.test" | sudo tee -a /etc/hosts
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.x
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      # NODE_ENV=production would make npm ci skip devDependencies (tsc, tsx,
+      # next build tooling), hence --include=dev.
+      - name: Backend - install and build
+        working-directory: backend
+        run: |
+          npm ci --include=dev
+          npm run build
+
+      - name: Backend - apply migrations (item 1)
+        working-directory: backend
+        run: npx tsx scripts/migrate.ts
+
+      - name: Backend - create the throwaway admin
+        working-directory: backend
+        run: npx tsx scripts/seed-admin.ts
+
+      - name: Backend - start (stdout captured for item 6)
+        working-directory: backend
+        run: |
+          nohup node dist/server.js > "$SMOKE_BACKEND_LOG" 2>&1 &
+          for _ in $(seq 1 60); do
+            curl -fsS "$SMOKE_API_URL/health" >/dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          echo "backend did not become healthy"; tail -n 50 "$SMOKE_BACKEND_LOG"; exit 1
+
+      # Items 1, 2, 4 and the API side of 3 run before the frontend is built,
+      # so its 60 s data cache never holds pre-change content.
+      - name: Checks - API (items 1, 2, 3, 4, 6 probes)
+        run: node smoke/.github/staging-smoke/smoke.mjs api
+
+      - name: Frontend - install and build
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: |
+          npm ci --include=dev
+          npm run build
+
+      # Production runs the standalone server (deploy_vps.yml); do the same.
+      - name: Frontend - start
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: |
+          cp -R .next/static .next/standalone/.next/static
+          cp -R public .next/standalone/public
+          PORT=3010 HOSTNAME=127.0.0.1 nohup node .next/standalone/server.js > "$GITHUB_WORKSPACE/out/frontend-stdout.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            curl -fsS -o /dev/null "$SMOKE_WEB_URL/robots.txt" 2>/dev/null && exit 0
+            sleep 1
+          done
+          echo "frontend did not start"; tail -n 50 "$GITHUB_WORKSPACE/out/frontend-stdout.log"; exit 1
+
+      - name: Checks - frontend (items 3, 5)
+        if: ${{ !cancelled() }}
+        run: node smoke/.github/staging-smoke/smoke.mjs web
+
+      - name: Checks - browser (items 2, 4 in the admin UI)
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: |
+          npx playwright install --with-deps chromium
+          export SMOKE_CONSULTANT_ID="$(jq -r .consultantId "$SMOKE_STATE")"
+          cp ../smoke/.github/staging-smoke/ui.mjs ./smoke-ui.mjs
+          node smoke-ui.mjs
+
+      - name: Checks - backend log (item 6)
+        if: ${{ !cancelled() }}
+        run: node smoke/.github/staging-smoke/smoke.mjs logs
+
+      - name: Summary (fails the job if any item failed)
+        if: ${{ !cancelled() }}
+        run: node smoke/.github/staging-smoke/summary.mjs
+
+      - name: Upload evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-smoke-evidence
+          path: |
+            out/results.jsonl
+            out/backend-log-excerpt-redacted.txt
+            out/backend-stdout.log
+            out/frontend-stdout.log
+            out/screenshots/
+          if-no-files-found: warn
+          retention-days: 30
