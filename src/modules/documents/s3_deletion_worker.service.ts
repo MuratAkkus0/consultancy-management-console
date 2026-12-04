@@ -48,19 +48,18 @@ const claimBatch = async () => {
   return claimedRecords;
 };
 
-export const processS3DeletionQueue = async () => {
+// Drains due rows batch by batch. When `signal` is aborted (shutdown), the
+// batch in progress finishes and no further batch is claimed; whatever is left
+// is picked up by the next run after restart.
+export const processS3DeletionQueue = async (signal?: AbortSignal) => {
   let processed = 0;
 
-  for (;;) {
+  while (!signal?.aborted) {
     const rows = await claimBatch();
     if (rows.length === 0) break;
     for (const row of rows) {
       try {
         await storage.deleteObject(row.objectKey);
-        await db
-          .delete(s3DeletionQueuesTable)
-          .where(eq(s3DeletionQueuesTable.id, row.id));
-        processed += 1;
       } catch (error) {
         const attempts = row.attempts + 1;
         await db
@@ -75,7 +74,12 @@ export const processS3DeletionQueue = async () => {
         // Object keys are opaque ids (private/students/<uuid>/documents/...),
         // never file names, user names or emails.
         log.warn(
-          { objectKey: row.objectKey, attempts, err: error },
+          {
+            stage: "s3_delete",
+            objectKey: row.objectKey,
+            attempts,
+            err: error,
+          },
           "s3 object deletion failed",
         );
         if (attempts >= MAX_ATTEMPTS) {
@@ -84,6 +88,28 @@ export const processS3DeletionQueue = async () => {
             "s3 object deletion gave up; row left as dead letter",
           );
         }
+        continue;
+      }
+
+      // The object is gone. A failure here is a DB problem, not an S3 one, so
+      // it does not count towards MAX_ATTEMPTS: the row keeps its claim lease
+      // and is retried after it expires (DeleteObject on a missing key
+      // succeeds, so the retry only removes the row).
+      try {
+        await db
+          .delete(s3DeletionQueuesTable)
+          .where(eq(s3DeletionQueuesTable.id, row.id));
+        processed += 1;
+      } catch (error) {
+        log.warn(
+          {
+            stage: "row_delete",
+            id: row.id,
+            attempts: row.attempts,
+            err: error,
+          },
+          "s3 deletion queue row delete failed",
+        );
       }
     }
   }
