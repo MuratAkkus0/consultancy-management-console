@@ -1,0 +1,135 @@
+{
+  "tr": {
+    "brand": "Edu",
+    "brandHighlight": "Danışman",
+    "menuAriaLabel": "Menüyü aç/kapat",
+    "appointmentCta": "Randevu Al",
+    "followUs": "Bizi Takip Edin",
+    "navLinks": [
+      {
+        "href": "/",
+        "label": "Ana Sayfa",
+        "icon": "fas fa-home"
+      },
+      {
+        "href": "/services",
+        "label": "Hizmetler",
+        "icon": "fas fa-briefcase"
+      },
+      {
+        "href": "/pricing",
+        "label": "Fiyatlandırma",
+        "icon": "fas fa-tags"
+      },
+      {
+        "href": "/blog",
+        "label": "Blog",
+        "icon": "fas fa-book-open"
+      },
+      {
+        "href": "/contact",
+        "label": "İletişim",
+        "icon": "fas fa-phone-alt"
+      }
+    ],
+    "bottomNav": {
+      "home": "Ana Sayfa",
+      "explore": "Keşfet",
+      "appointment": "Randevu",
+      "profile": "Hesabım",
+      "pricing": "Fiyatlandırma"
+    }
+  },
+  "en": {
+    "brand": "Edu",
+    "brandHighlight": "Danışman",
+    "menuAriaLabel": "Open/close menu",
+    "appointmentCta": "Book Appointment",
+    "followUs": "Follow Us",
+    "navLinks": [
+      {
+        "href": "/",
+        "label": "Home",
+        "icon": "fas fa-home"
+      },
+      {
+        "href": "/services",
+        "label": "Services",
+        "icon": "fas fa-briefcase"
+      },
+      {
+        "href": "/pricing",
+        "label": "Pricing",
+        "icon": "fas fa-tags"
+      },
+      {
+        "href": "/blog",
+        "label": "Blog",
+        "icon": "fas fa-book-open"
+      },
+      {
+        "href": "/about",
+        "label": "About",
+        "icon": "fas fa-info-circle"
+      },
+      {
+        "href": "/contact",
+        "label": "Contact",
+        "icon": "fas fa-phone-alt"
+      }
+    ],
+    "bottomNav": {
+      "home": "Home",
+      "explore": "Explore",
+      "appointment": "Booking",
+      "profile": "Account",
+      "pricing": "Pricing"
+    }
+  },
+  "de": {
+    "brand": "Edu",
+    "brandHighlight": "Danışman",
+    "menuAriaLabel": "Menü öffnen/schließen",
+    "appointmentCta": "Termin buchen",
+    "followUs": "Folgen Sie uns",
+    "navLinks": [
+      {
+        "href": "/",
+        "label": "Startseite",
+        "icon": "fas fa-home"
+      },
+      {
+        "href": "/services",
+        "label": "Leistungen",
+        "icon": "fas fa-briefcase"
+      },
+      {
+        "href": "/pricing",
+        "label": "Preise",
+        "icon": "fas fa-tags"
+      },
+      {
+        "href": "/blog",
+        "label": "Blog",
+        "icon": "fas fa-book-open"
+      },
+      {
+        "href": "/about",
+        "label": "Über uns",
+        "icon": "fas fa-info-circle"
+      },
+      {
+        "href": "/contact",
+        "label": "Kontakt",
+        "icon": "fas fa-phone-alt"
+      }
+    ],
+    "bottomNav": {
+      "home": "Startseite",
+      "explore": "Entdecken",
+      "appointment": "Buchung",
+      "profile": "Konto",
+      "pricing": "Preise"
+    }
+  }
+}

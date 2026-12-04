@@ -1,0 +1,266 @@
+{
+  "tr": {
+    "header": {
+      "badge": "Öğrenci Başarıları",
+      "title": "Başarı Hikayeleri",
+      "subtitle": "Hayallerine bizimle ulaşan öğrencilerin ilham veren hikayelerini okuyun."
+    },
+    "stats": [
+      {
+        "label": "Toplam Öğrenci",
+        "value": 500,
+        "suffix": "+"
+      },
+      {
+        "label": "Burs Miktarı",
+        "value": "2M",
+        "suffix": "+ $"
+      },
+      {
+        "label": "Partner Üniversite",
+        "value": 52,
+        "suffix": ""
+      },
+      {
+        "label": "Ülke",
+        "value": 12,
+        "suffix": ""
+      }
+    ],
+    "stories": [
+      {
+        "name": "Elif Yılmaz",
+        "country": "İngiltere",
+        "university": "University College London",
+        "program": "MSc Computer Science",
+        "text": "Süreç boyunca harika destek aldım. Doğru program seçiminden vize başvurusuna kadar her şeyde yardımcı oldular. Hayalimdeki üniversiteye kavuştum!",
+        "badge": "Tam Burs"
+      },
+      {
+        "name": "Can Demir",
+        "country": "Amerika",
+        "university": "Harvard University",
+        "program": "MBA",
+        "text": "Burs başvurusunda aldığım destek inanılmazdı. Onların rehberliğiyle tam burs kazandım. Hayatımı değiştiren bir deneyimdi.",
+        "badge": "Tam Burs"
+      },
+      {
+        "name": "Selin Aydın",
+        "country": "Almanya",
+        "university": "TU Munich",
+        "program": "BSc Makine Mühendisliği",
+        "text": "Vizem ilk seferde reddedildiğinde bile pes etmediler. Dosyamı yeniden hazırladılar ve ikinci denemede onaylandı.",
+        "badge": "Vize Başarısı"
+      },
+      {
+        "name": "Emre Kılıç",
+        "country": "Kanada",
+        "university": "University of Toronto",
+        "program": "BSc Business Administration",
+        "text": "Başvuru sürecinin her adımını detaylıca anlattılar. Ne yapacağımı her zaman biliyordum. Kesinlikle tavsiye ederim!",
+        "badge": "İlk Tercih"
+      },
+      {
+        "name": "Derya Polat",
+        "country": "Hollanda",
+        "university": "University of Amsterdam",
+        "program": "MA Uluslararası İlişkiler",
+        "text": "Profesyonel ve samimi bir ekip. Tüm sorularıma hızlıca yanıt verdiler ve tüm süreci stressiz hale getirdiler.",
+        "badge": "Hızlı Süreç"
+      },
+      {
+        "name": "Burak Şahin",
+        "country": "Avustralya",
+        "university": "University of Melbourne",
+        "program": "MSc Data Science",
+        "text": "IELTS hazırlık desteği sayesinde yüksek puan aldım. Üniversite başvuru süreci çok iyi rehberlik edildi.",
+        "badge": "Yüksek Başarı"
+      }
+    ],
+    "cta": {
+      "title": "Kendi Başarı Hikayenizi Başlatın",
+      "subtitle": "Hayallerine ilk adımı atan 500+ öğrenciye siz de katılın.",
+      "button": "Ücretsiz Danışmanlık Alın"
+    },
+    "seo": {
+      "title": "Başarı Hikayeleri — EduDanışman",
+      "description": "EduDanışman ile hayallerine ulaşan öğrencilerin ilham veren başarı hikayelerini okuyun."
+    }
+  },
+  "en": {
+    "header": {
+      "badge": "Student Success",
+      "title": "Success Stories",
+      "subtitle": "Read inspiring stories from students who achieved their dreams with our help."
+    },
+    "stats": [
+      {
+        "label": "Total Students",
+        "value": 500,
+        "suffix": "+"
+      },
+      {
+        "label": "Scholarship Amount",
+        "value": "2M",
+        "suffix": "+ $"
+      },
+      {
+        "label": "Partner Universities",
+        "value": 52,
+        "suffix": ""
+      },
+      {
+        "label": "Countries",
+        "value": 12,
+        "suffix": ""
+      }
+    ],
+    "stories": [
+      {
+        "name": "Elif Yılmaz",
+        "country": "United Kingdom",
+        "university": "University College London",
+        "program": "MSc Computer Science",
+        "text": "I received great support throughout the process. The team helped me with everything from choosing the right program to preparing my visa application. I got into my dream university!",
+        "badge": "Full Scholarship"
+      },
+      {
+        "name": "Can Demir",
+        "country": "USA",
+        "university": "Harvard University",
+        "program": "MBA",
+        "text": "The scholarship application support was incredible. With their guidance, I secured a full scholarship. It was a life-changing experience.",
+        "badge": "Full Scholarship"
+      },
+      {
+        "name": "Selin Aydın",
+        "country": "Germany",
+        "university": "TU Munich",
+        "program": "BSc Mechanical Engineering",
+        "text": "Even when my visa was initially rejected, they didn't give up. They re-prepared my file and I got approved in the second attempt.",
+        "badge": "Visa Success"
+      },
+      {
+        "name": "Emre Kılıç",
+        "country": "Canada",
+        "university": "University of Toronto",
+        "program": "BSc Business Administration",
+        "text": "They explained every step of the application process in detail. I always knew what to do next. Highly recommended!",
+        "badge": "Top Choice"
+      },
+      {
+        "name": "Derya Polat",
+        "country": "Netherlands",
+        "university": "University of Amsterdam",
+        "program": "MA International Relations",
+        "text": "Professional and friendly team. They responded to all my questions quickly and made the whole process stress-free.",
+        "badge": "Fast Track"
+      },
+      {
+        "name": "Burak Şahin",
+        "country": "Australia",
+        "university": "University of Melbourne",
+        "program": "MSc Data Science",
+        "text": "Thanks to the IELTS preparation support, I achieved a high score. The university application process was smooth and well-guided.",
+        "badge": "High Achiever"
+      }
+    ],
+    "cta": {
+      "title": "Start Your Success Story",
+      "subtitle": "Join 500+ students who have already taken the first step toward their dreams.",
+      "button": "Get Free Consultation"
+    },
+    "seo": {
+      "title": "Success Stories — EduDanışman",
+      "description": "Read inspiring success stories from students who achieved their dreams with EduDanışman."
+    }
+  },
+  "de": {
+    "header": {
+      "badge": "Studentischer Erfolg",
+      "title": "Erfolgsgeschichten",
+      "subtitle": "Lesen Sie inspirierende Geschichten von Studenten, die ihre Träume mit unserer Hilfe verwirklicht haben."
+    },
+    "stats": [
+      {
+        "label": "Studenten insgesamt",
+        "value": 500,
+        "suffix": "+"
+      },
+      {
+        "label": "Stipendiensumme",
+        "value": "2M",
+        "suffix": "+ $"
+      },
+      {
+        "label": "Partneruniversitäten",
+        "value": 52,
+        "suffix": ""
+      },
+      {
+        "label": "Länder",
+        "value": 12,
+        "suffix": ""
+      }
+    ],
+    "stories": [
+      {
+        "name": "Elif Yılmaz",
+        "country": "Vereinigtes Königreich",
+        "university": "University College London",
+        "program": "MSc Informatik",
+        "text": "Ich erhielt großartige Unterstützung während des gesamten Prozesses. Das Team half mir bei allem, von der Auswahl des richtigen Programms bis zur Vorbereitung meines Visumsantrags. Ich wurde an meiner Traumuniversität angenommen!",
+        "badge": "Vollstipendium"
+      },
+      {
+        "name": "Can Demir",
+        "country": "USA",
+        "university": "Harvard Universität",
+        "program": "MBA",
+        "text": "Die Unterstützung bei der Stipendienbewerbung war unglaublich. Mit ihrer Anleitung sicherte ich mir ein Vollstipendium. Es war eine lebensverändernde Erfahrung.",
+        "badge": "Vollstipendium"
+      },
+      {
+        "name": "Selin Aydın",
+        "country": "Deutschland",
+        "university": "TU München",
+        "program": "BSc Maschinenbau",
+        "text": "Selbst als mein Visum zunächst abgelehnt wurde, gaben sie nicht auf. Sie bereiteten meine Unterlagen neu vor und ich wurde im zweiten Versuch genehmigt.",
+        "badge": "Visumserfolg"
+      },
+      {
+        "name": "Emre Kılıç",
+        "country": "Kanada",
+        "university": "Universität Toronto",
+        "program": "BSc Betriebswirtschaftslehre",
+        "text": "Sie erklärten jeden Schritt des Bewerbungsprozesses im Detail. Ich wusste immer, was als nächstes zu tun war. Sehr empfehlenswert!",
+        "badge": "Top Wahl"
+      },
+      {
+        "name": "Derya Polat",
+        "country": "Niederlande",
+        "university": "Universität Amsterdam",
+        "program": "MA Internationale Beziehungen",
+        "text": "Professionelles und freundliches Team. Sie beantworteten alle meine Fragen schnell und machten den gesamten Prozess stressfrei.",
+        "badge": "Expressweg"
+      },
+      {
+        "name": "Burak Şahin",
+        "country": "Australien",
+        "university": "Universität Melbourne",
+        "program": "MSc Datenwissenschaft",
+        "text": "Dank der IELTS-Vorbereitungsunterstützung erreichte ich eine hohe Punktzahl. Der Universitätsbewerbungsprozess war reibungslos und gut begleitet.",
+        "badge": "Hochleistungsträger"
+      }
+    ],
+    "cta": {
+      "title": "Starten Sie Ihre Erfolgsgeschichte",
+      "subtitle": "Schließen Sie sich über 500 Studenten an, die bereits den ersten Schritt zu ihren Träumen gemacht haben.",
+      "button": "Kostenlose Beratung erhalten"
+    },
+    "seo": {
+      "title": "Erfolgsgeschichten — EduDanışman",
+      "description": "Lesen Sie inspirierende Erfolgsgeschichten von Studenten, die ihre Träume mit EduDanışman verwirklicht haben."
+    }
+  }
+}

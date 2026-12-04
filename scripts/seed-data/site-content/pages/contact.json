@@ -1,0 +1,431 @@
+{
+  "tr": {
+    "header": {
+      "badge": "Uzman Ekibimizle İletişime Geçin",
+      "title": "İletişime Geçin",
+      "subtitle": "Size nasıl yardımcı olabileceğimizi merak ediyor musunuz? Uzman ekibimiz sorularınızı yanıtlamak için hazır."
+    },
+    "cards": [
+      {
+        "icon": "fas fa-phone-alt",
+        "title": "Telefon",
+        "details": [
+          "+90 850 123 45 67"
+        ],
+        "badge": "Hafta içi 09:00-18:00"
+      },
+      {
+        "icon": "fas fa-envelope",
+        "title": "E-posta",
+        "details": [
+          "info@edudanisman.com"
+        ],
+        "badge": "24 saat içinde yanıt"
+      },
+      {
+        "icon": "fab fa-whatsapp",
+        "title": "WhatsApp",
+        "details": [
+          "+90 532 123 45 67"
+        ],
+        "badge": "Hızlı destek hattı"
+      }
+    ],
+    "form": {
+      "title": "✉️ Bize Yazın",
+      "successMessage": "Mesajınız başarıyla gönderildi. En kısa sürede size dönüş yapacağız.",
+      "fields": {
+        "fullname": {
+          "label": "Adınız Soyadınız *",
+          "placeholder": "Örn: Ahmet Yılmaz",
+          "error": "Ad soyad alanı zorunludur."
+        },
+        "email": {
+          "label": "E-posta Adresiniz *",
+          "placeholder": "ornek@email.com",
+          "errorRequired": "E-posta alanı zorunludur.",
+          "errorInvalid": "Geçerli bir e-posta adresi giriniz."
+        },
+        "phone": {
+          "label": "Telefon Numaranız",
+          "placeholder": "0555 555 55 55"
+        },
+        "interest": {
+          "label": "İlgi Alanınız *",
+          "placeholder": "Seçiniz",
+          "error": "Lütfen ilgi alanınızı seçiniz.",
+          "options": [
+            {
+              "value": "danismanlik",
+              "label": "Eğitim Danışmanlığı"
+            },
+            {
+              "value": "vize",
+              "label": "Vize Desteği"
+            },
+            {
+              "value": "universite",
+              "label": "Üniversite Başvurusu"
+            },
+            {
+              "value": "dil",
+              "label": "Dil Kursu"
+            },
+            {
+              "value": "diger",
+              "label": "Diğer"
+            }
+          ]
+        },
+        "message": {
+          "label": "Mesajınız *",
+          "placeholder": "Size nasıl yardımcı olabiliriz?",
+          "error": "Mesaj alanı zorunludur."
+        }
+      },
+      "submitBtn": "Gönder",
+      "submittingBtn": "Gönderiliyor..."
+    },
+    "info": {
+      "title": "📍 Bizi Ziyaret Edin",
+      "office": {
+        "title": "Merkez Ofis",
+        "addressLine1": "Levent Mahallesi, Büyükdere Cd. No:123",
+        "addressLine2": "34330 Beşiktaş/İstanbul"
+      },
+      "hours": {
+        "title": "Çalışma Saatleri",
+        "items": [
+          {
+            "day": "Pazartesi - Cuma",
+            "value": "09:00 - 18:00"
+          },
+          {
+            "day": "Cumartesi",
+            "value": "10:00 - 15:00"
+          },
+          {
+            "day": "Pazar",
+            "value": "Kapalı"
+          }
+        ]
+      },
+      "social": {
+        "title": "Sosyal Medya"
+      }
+    },
+    "map": {
+      "title": "Ofis Haritası"
+    },
+    "faq": {
+      "title": "❓ Sık Sorulan Sorular",
+      "items": [
+        {
+          "icon": "fas fa-comment-dots",
+          "question": "Ücretsiz danışmanlık var mı?",
+          "answer": "Evet, ilk görüşmemiz tamamen ücretsizdir."
+        },
+        {
+          "icon": "fas fa-clock",
+          "question": "Ne zaman dönüş yaparsınız?",
+          "answer": "24 saat içinde size dönüş sağlıyoruz."
+        },
+        {
+          "icon": "fas fa-language",
+          "question": "Yabancı dil desteği?",
+          "answer": "İngilizce, Almanca, Fransızca dilinde hizmet veriyoruz."
+        }
+      ]
+    },
+    "seo": {
+      "title": "İletişim — EduDanışman",
+      "description": "Uzman ekibimize ulaşın: telefon, e-posta, WhatsApp ve ziyaret bilgileri."
+    }
+  },
+  "en": {
+    "header": {
+      "badge": "Get in Touch with Our Expert Team",
+      "title": "Get in Touch",
+      "subtitle": "Wondering how we can help? Our expert team is ready to answer your questions."
+    },
+    "cards": [
+      {
+        "icon": "fas fa-phone-alt",
+        "title": "Phone",
+        "details": [
+          "+90 850 123 45 67"
+        ],
+        "badge": "Weekdays 09:00-18:00"
+      },
+      {
+        "icon": "fas fa-envelope",
+        "title": "Email",
+        "details": [
+          "info@edudanisman.com"
+        ],
+        "badge": "Reply within 24 hours"
+      },
+      {
+        "icon": "fab fa-whatsapp",
+        "title": "WhatsApp",
+        "details": [
+          "+90 532 123 45 67"
+        ],
+        "badge": "Fast support line"
+      }
+    ],
+    "form": {
+      "title": "✉️ Write to Us",
+      "successMessage": "Your message has been sent successfully. We'll get back to you shortly.",
+      "fields": {
+        "fullname": {
+          "label": "Full Name *",
+          "placeholder": "e.g. Ahmet Yılmaz",
+          "error": "Full name is required."
+        },
+        "email": {
+          "label": "Email Address *",
+          "placeholder": "name@email.com",
+          "errorRequired": "Email is required.",
+          "errorInvalid": "Please enter a valid email address."
+        },
+        "phone": {
+          "label": "Phone Number",
+          "placeholder": "0555 555 55 55"
+        },
+        "interest": {
+          "label": "Area of Interest *",
+          "placeholder": "Select",
+          "error": "Please select an area of interest.",
+          "options": [
+            {
+              "value": "danismanlik",
+              "label": "Education Consultancy"
+            },
+            {
+              "value": "vize",
+              "label": "Visa Support"
+            },
+            {
+              "value": "universite",
+              "label": "University Application"
+            },
+            {
+              "value": "dil",
+              "label": "Language Course"
+            },
+            {
+              "value": "diger",
+              "label": "Other"
+            }
+          ]
+        },
+        "message": {
+          "label": "Your Message *",
+          "placeholder": "How can we help you?",
+          "error": "Message is required."
+        }
+      },
+      "submitBtn": "Send",
+      "submittingBtn": "Sending..."
+    },
+    "info": {
+      "title": "📍 Visit Us",
+      "office": {
+        "title": "Head Office",
+        "addressLine1": "Levent Mahallesi, Büyükdere Cd. No:123",
+        "addressLine2": "34330 Beşiktaş/Istanbul"
+      },
+      "hours": {
+        "title": "Working Hours",
+        "items": [
+          {
+            "day": "Monday - Friday",
+            "value": "09:00 - 18:00"
+          },
+          {
+            "day": "Saturday",
+            "value": "10:00 - 15:00"
+          },
+          {
+            "day": "Sunday",
+            "value": "Closed"
+          }
+        ]
+      },
+      "social": {
+        "title": "Social Media"
+      }
+    },
+    "map": {
+      "title": "Office Map"
+    },
+    "faq": {
+      "title": "❓ Frequently Asked Questions",
+      "items": [
+        {
+          "icon": "fas fa-comment-dots",
+          "question": "Is the consultancy free?",
+          "answer": "Yes, our first meeting is completely free."
+        },
+        {
+          "icon": "fas fa-clock",
+          "question": "When do you respond?",
+          "answer": "We respond within 24 hours."
+        },
+        {
+          "icon": "fas fa-language",
+          "question": "Foreign language support?",
+          "answer": "We provide service in English, German, and French."
+        }
+      ]
+    },
+    "seo": {
+      "title": "Contact — EduDanışman",
+      "description": "Reach our expert team via phone, email, WhatsApp, and in-person visits."
+    }
+  },
+  "de": {
+    "header": {
+      "badge": "Kontaktieren Sie unser Expertenteam",
+      "title": "Kontaktieren Sie uns",
+      "subtitle": "Sie fragen sich, wie wir helfen können? Unser Expertenteam ist bereit, Ihre Fragen zu beantworten."
+    },
+    "cards": [
+      {
+        "icon": "fas fa-phone-alt",
+        "title": "Telefon",
+        "details": [
+          "+90 850 123 45 67"
+        ],
+        "badge": "Wochentags 09:00-18:00"
+      },
+      {
+        "icon": "fas fa-envelope",
+        "title": "E-Mail",
+        "details": [
+          "info@edudanisman.com"
+        ],
+        "badge": "Antwort innerhalb von 24 Stunden"
+      },
+      {
+        "icon": "fab fa-whatsapp",
+        "title": "WhatsApp",
+        "details": [
+          "+90 532 123 45 67"
+        ],
+        "badge": "Schnelle Support-Hotline"
+      }
+    ],
+    "form": {
+      "title": "✉️ Schreiben Sie uns",
+      "successMessage": "Ihre Nachricht wurde erfolgreich gesendet. Wir werden uns in Kürze bei Ihnen melden.",
+      "fields": {
+        "fullname": {
+          "label": "Vollständiger Name *",
+          "placeholder": "z.B. Ahmet Yılmaz",
+          "error": "Vollständiger Name ist erforderlich."
+        },
+        "email": {
+          "label": "E-Mail-Adresse *",
+          "placeholder": "name@email.com",
+          "errorRequired": "E-Mail ist erforderlich.",
+          "errorInvalid": "Bitte geben Sie eine gültige E-Mail-Adresse ein."
+        },
+        "phone": {
+          "label": "Telefonnummer",
+          "placeholder": "0555 555 55 55"
+        },
+        "interest": {
+          "label": "Interessensgebiet *",
+          "placeholder": "Auswählen",
+          "error": "Bitte wählen Sie ein Interessensgebiet aus.",
+          "options": [
+            {
+              "value": "danismanlik",
+              "label": "Studienberatung"
+            },
+            {
+              "value": "vize",
+              "label": "Visumunterstützung"
+            },
+            {
+              "value": "universite",
+              "label": "Universitätsbewerbung"
+            },
+            {
+              "value": "dil",
+              "label": "Sprachkurs"
+            },
+            {
+              "value": "diger",
+              "label": "Sonstiges"
+            }
+          ]
+        },
+        "message": {
+          "label": "Ihre Nachricht *",
+          "placeholder": "Wie können wir Ihnen helfen?",
+          "error": "Nachricht ist erforderlich."
+        }
+      },
+      "submitBtn": "Senden",
+      "submittingBtn": "Wird gesendet..."
+    },
+    "info": {
+      "title": "📍 Besuchen Sie uns",
+      "office": {
+        "title": "Hauptsitz",
+        "addressLine1": "Levent Mahallesi, Büyükdere Cd. No:123",
+        "addressLine2": "34330 Beşiktaş/Istanbul"
+      },
+      "hours": {
+        "title": "Geschäftszeiten",
+        "items": [
+          {
+            "day": "Montag - Freitag",
+            "value": "09:00 - 18:00"
+          },
+          {
+            "day": "Samstag",
+            "value": "10:00 - 15:00"
+          },
+          {
+            "day": "Sonntag",
+            "value": "Geschlossen"
+          }
+        ]
+      },
+      "social": {
+        "title": "Soziale Medien"
+      }
+    },
+    "map": {
+      "title": "Bürokarte"
+    },
+    "faq": {
+      "title": "❓ Häufig gestellte Fragen",
+      "items": [
+        {
+          "icon": "fas fa-comment-dots",
+          "question": "Ist die Beratung kostenlos?",
+          "answer": "Ja, unser erstes Gespräch ist völlig kostenlos."
+        },
+        {
+          "icon": "fas fa-clock",
+          "question": "Wann antworten Sie?",
+          "answer": "Wir antworten innerhalb von 24 Stunden."
+        },
+        {
+          "icon": "fas fa-language",
+          "question": "Fremdsprachige Unterstützung?",
+          "answer": "Wir bieten Dienstleistungen auf Englisch, Deutsch und Französisch an."
+        }
+      ]
+    },
+    "seo": {
+      "title": "Kontakt — EduDanışman",
+      "description": "Kontaktieren Sie unser Expertenteam telefonisch, per E-Mail, WhatsApp und bei persönlichen Besuchen."
+    }
+  }
+}

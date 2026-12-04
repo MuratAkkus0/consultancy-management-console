@@ -1,4 +1,5 @@
-import { Router } from "express";
+import { Router, type NextFunction, type Request, type Response } from "express";
+import createHttpError from "http-errors";
 import { requireAuth } from "../../middleware/auth.middleware.js";
 import { requireRole } from "../../middleware/role.middleware.js";
 import { consultantsController } from "./consultants.controller.js";
@@ -14,6 +15,7 @@ import {
 } from "./consultants.validators.js";
 import { requireSelfOrAdmin } from "../../middleware/ownership.middleware.js";
 import { registerRoute } from "../../lib/openapi.js";
+import { contentPermissionSchema } from "../site_content/site_content.validators.js";
 
 const router = Router();
 
@@ -23,6 +25,14 @@ const ADMIN_ERRORS = {
 } as const;
 
 const NOT_FOUND = { description: "Consultant not found" };
+
+// Nobody changes their own permissions.
+const rejectSelf = (req: Request, _res: Response, next: NextFunction) => {
+  if (req.user && req.params.id === req.user.id) {
+    throw createHttpError(403, "You cannot change your own permissions.");
+  }
+  next();
+};
 
 // List consultants (paginated)
 registerRoute({
@@ -169,6 +179,31 @@ router.post(
   requireRole("admin"),
   validateParams(uuidParamSchema),
   consultantsController.activateById,
+);
+
+// Grant or revoke the website content permission (AKK-322). Admin only; the
+// self check is defence in depth, a consultant is already stopped by the role.
+registerRoute({
+  method: "patch",
+  path: "/api/v1/consultants/:id/content-permission",
+  tags: ["Consultants"],
+  summary: "Grant or revoke a consultant's content permission",
+  request: { params: uuidParamSchema, body: contentPermissionSchema },
+  responses: {
+    200: { description: "The consultant with the updated profile" },
+    400: { description: "Validation error" },
+    404: NOT_FOUND,
+    ...ADMIN_ERRORS,
+  },
+});
+router.patch(
+  "/:id/content-permission",
+  requireAuth,
+  rejectSelf,
+  requireRole("admin"),
+  validateParams(uuidParamSchema),
+  validateBody(contentPermissionSchema),
+  consultantsController.setContentPermission,
 );
 
 export default router;

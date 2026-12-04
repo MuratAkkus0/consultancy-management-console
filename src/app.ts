@@ -22,6 +22,9 @@ import languagesRoutes from "./modules/languages/languages.routes.js";
 import countriesRoutes from "./modules/countries/countries.routes.js";
 import requiredDocumentsRoutes from "./modules/required_documents/required_documents.routes.js";
 import meRoutes from "./modules/me/me.routes.js";
+import siteContentRoutes from "./modules/site_content/site_content.routes.js";
+import publicContentRoutes from "./modules/site_content/public_content.routes.js";
+import { CONTENT_JSON_BODY_LIMIT } from "./modules/site_content/site_content.constants.js";
 import createHttpError from "http-errors";
 import { z } from "zod";
 import { buildOpenApiDocument } from "./swagger.js";
@@ -81,6 +84,13 @@ app.all("/api/auth/*splat", async (req, res, next) => {
 
 // Mount express json middleware after Better Auth handler
 // or only apply it to routes that don't interact with Better Auth
+// Content editing sends Markdown bodies of up to 100k characters, which can
+// exceed the default limit in UTF-8. The parser marks the body as read, so
+// the global one below skips these requests.
+app.use(
+  "/api/v1/site-content",
+  express.json({ limit: CONTENT_JSON_BODY_LIMIT }),
+);
 app.use(express.json({ limit: "100kb" }));
 
 // Better Auth endpoints are served by the catch-all handler above, so they
@@ -153,6 +163,8 @@ app.use("/api/v1/languages", languagesRoutes);
 app.use("/api/v1/countries", countriesRoutes);
 app.use("/api/v1/required-documents", requiredDocumentsRoutes);
 app.use("/api/v1/me", meRoutes);
+app.use("/api/v1/site-content", siteContentRoutes);
+app.use("/api/v1/public", publicContentRoutes);
 
 // 404 Handler
 app.use((_req, res) => {

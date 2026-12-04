@@ -40,7 +40,12 @@ export const meController = {
   getProfile: async (req: Request, res: Response, next: NextFunction) => {
     try {
       const profile = await meService.getByUserId(req.user!.id);
-      res.json(profile);
+      // Drives the "Content" sidebar entry in the frontend (AKK-322).
+      const canManageContent =
+        profile.role === "admin" ||
+        (profile.role === "consultant" &&
+          profile.consultantProfile?.canManageContent === true);
+      res.json({ ...profile, canManageContent });
     } catch (err) {
       next(err);
     }
