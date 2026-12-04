@@ -368,7 +368,7 @@ async function phaseWeb() {
     request(WEB, "GET", path, { headers: { Accept: "text/html,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "tr", Cookie: "NEXT_LOCALE=tr" } });
 
   // ---- item 3 (frontend side)
-  for (const path of ["/home", "/services", "/pricing", "/about", "/contact", "/success-stories", "/blog", "/impressum", "/datenschutz", "/agb"]) {
+  for (const path of ["/", "/services", "/pricing", "/about", "/contact", "/success-stories", "/blog", "/impressum", "/datenschutz", "/agb"]) {
     await check(3, `web: ${path} -> 200`, async () => expectStatus(await web(path), 200));
   }
   await check(3, "web: /about shows the admin edit", async () => {
@@ -414,7 +414,7 @@ async function phaseWeb() {
     detail: `HTTP ${sitemap.status}, content-type=${sitemap.headers.get("content-type")}`,
   }));
   await check(5, "web: sitemap lists the content and legal pages", () => {
-    const missing = ["/home", "/services", "/pricing", "/about", "/contact", "/success-stories", "/blog", "/impressum", "/datenschutz", "/agb"].filter(
+    const missing = ["/", "/services", "/pricing", "/about", "/contact", "/success-stories", "/blog", "/impressum", "/datenschutz", "/agb"].filter(
       (p) => !sitemap.text.includes(`<loc>${site}${p}</loc>`),
     );
     return { pass: missing.length === 0, detail: missing.length ? `missing: ${missing.join(",")}` : "all 10 pages listed" };
