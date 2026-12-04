@@ -24,7 +24,7 @@ import requiredDocumentsRoutes from "./modules/required_documents/required_docum
 import meRoutes from "./modules/me/me.routes.js";
 import siteContentRoutes from "./modules/site_content/site_content.routes.js";
 import publicContentRoutes from "./modules/site_content/public_content.routes.js";
-import { CONTENT_JSON_BODY_LIMIT } from "./modules/site_content/site_content.constants.js";
+import { isSiteContentPath } from "./modules/site_content/site_content.constants.js";
 import createHttpError from "http-errors";
 import { z } from "zod";
 import { buildOpenApiDocument } from "./swagger.js";
@@ -85,13 +85,15 @@ app.all("/api/auth/*splat", async (req, res, next) => {
 // Mount express json middleware after Better Auth handler
 // or only apply it to routes that don't interact with Better Auth
 // Content editing sends Markdown bodies of up to 100k characters, which can
-// exceed the default limit in UTF-8. The parser marks the body as read, so
-// the global one below skips these requests.
-app.use(
-  "/api/v1/site-content",
-  express.json({ limit: CONTENT_JSON_BODY_LIMIT }),
-);
-app.use(express.json({ limit: "100kb" }));
+// exceed the default limit in UTF-8. The site_content router parses its own
+// body with a larger limit, after authentication and the rate limiter, so
+// unauthenticated requests never reach the 1 MB parser. The global parser
+// skips that prefix.
+const defaultJsonParser = express.json({ limit: "100kb" });
+app.use((req, res, next) => {
+  if (isSiteContentPath(req.path)) return next();
+  return defaultJsonParser(req, res, next);
+});
 
 // Better Auth endpoints are served by the catch-all handler above, so they
 // have no route module to self-register from. Document sign-in here directly.

@@ -17,6 +17,7 @@ import {
   isUniqueViolation,
 } from "../../lib/service-helpers.js";
 import {
+  CONTENT_IMAGE_KEY_PATTERN,
   CONTENT_IMAGE_MIME_TYPES,
   CONTENT_IMAGE_PREFIX,
   IMAGE_EXT_BY_MIME,
@@ -232,7 +233,8 @@ export const publicContentService = {
   // Signed GET for a content image. Only keys under the content prefix: the
   // same bucket holds private student documents.
   getMediaUrl: async (key: string) => {
-    if (!key.startsWith(CONTENT_IMAGE_PREFIX) || key.includes("..")) {
+    // Only keys createImageUpload can generate; nothing else in the bucket.
+    if (!CONTENT_IMAGE_KEY_PATTERN.test(key)) {
       throw createHttpError(404, "Not found.");
     }
     const fileName = key.slice(key.lastIndexOf("/") + 1);

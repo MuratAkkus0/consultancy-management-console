@@ -63,4 +63,13 @@ export const MAX_PAGE_CONTENT_LENGTH = 200_000;
 // a 100k-character Markdown body in UTF-8 can exceed).
 export const CONTENT_JSON_BODY_LIMIT = "1mb";
 
+export const SITE_CONTENT_BASE_PATH = "/api/v1/site-content";
+
+// True for the management routes, which parse their own (larger) JSON body
+// after auth. Express matches routes case-insensitively, so compare likewise.
+export const isSiteContentPath = (path: string): boolean => {
+  const p = path.toLowerCase();
+  return p === SITE_CONTENT_BASE_PATH || p.startsWith(`${SITE_CONTENT_BASE_PATH}/`);
+};
+
 export const SLUG_PATTERN = /^[a-z0-9-]+$/;

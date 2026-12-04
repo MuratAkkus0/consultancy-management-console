@@ -414,6 +414,28 @@ describe("management: blog posts", () => {
     expect(res.status).toBe(201);
   });
 
+  it("authenticates before parsing the larger body (no 1 MB parse for callers without access)", async () => {
+    const huge = { locale: "tr", title: "T", slug: "huge", bodyMarkdown: "x".repeat(1_100_000) };
+    for (const [caller, status] of [
+      ["anonymous", 401],
+      ["student", 403],
+      ["consultant-without-permission", 403],
+    ] as const) {
+      actAs(caller);
+      const res = await request(server).post(`${MGMT}/blog/posts`).send(huge);
+      expect(res.status, caller).toBe(status);
+    }
+    expect(fakeDb.writes).toHaveLength(0);
+  });
+
+  it("other routes keep the 100kb default JSON limit", async () => {
+    signInAs("admin");
+    const res = await request(server)
+      .post("/api/v1/courses")
+      .send({ name: "x".repeat(200_000) });
+    expect(res.status).toBe(413);
+  });
+
   it("409 when the slug is already used in the same locale", async () => {
     fakeDb.on(/^insert into "blog_posts"/, uniqueViolation());
     const res = await request(server)
@@ -769,6 +791,12 @@ describe("public endpoints", () => {
     for (const other of [
       "private/students/x/documents/passport.pdf",
       "site-content/../private/students/x.pdf",
+      // Under the prefix but not a key createImageUpload generates.
+      "site-content/notes.pdf",
+      "site-content/blog-covers/passport.pdf",
+      "site-content/blog-covers/cover.jpg",
+      "site-content/other/00000000-0000-4000-8000-000000000001.jpg",
+      "site-content/blog-covers/00000000-0000-4000-8000-000000000001.svg",
     ]) {
       const denied = await request(server).get(`${PUBLIC}/media/${other}`);
       expect(denied.status).toBe(404);

@@ -1,6 +1,6 @@
 // Content management (AKK-322): admin, or a consultant with
 // can_manage_content. Legal pages are admin-only (checked per page).
-import { Router } from "express";
+import express, { Router } from "express";
 import type { z } from "zod";
 import { requireAuth } from "../../middleware/auth.middleware.js";
 import {
@@ -11,6 +11,7 @@ import {
 import { uuidParamSchema } from "../../lib/validators.js";
 import { registerRoute, type RouteDoc } from "../../lib/openapi.js";
 import { requireContentManager } from "./site_content.access.js";
+import { CONTENT_JSON_BODY_LIMIT } from "./site_content.constants.js";
 import { siteContentController as c } from "./site_content.controller.js";
 import {
   blogPostListQuerySchema,
@@ -31,7 +32,12 @@ const BASE = "/api/v1/site-content";
 
 // Every route below needs a content manager; the permission is read from the
 // database on each request.
-router.use(requireAuth, requireContentManager);
+// The JSON parser runs only after both checks (see app.ts).
+router.use(
+  requireAuth,
+  requireContentManager,
+  express.json({ limit: CONTENT_JSON_BODY_LIMIT }),
+);
 
 const ERRORS = {
   401: { description: "Not authenticated" },
