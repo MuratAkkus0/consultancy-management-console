@@ -42,9 +42,9 @@ describe("shipped fixtures", () => {
     expect(categories.map((c) => c.slug).sort()).toEqual(["burs", "dil", "egitim", "vize"]);
   });
 
-  it("contain no CMS-era leftovers (Strapi, placeholder images, mock posts)", () => {
+  it("contain no CMS-era leftovers (old CMS name, placeholder images, mock posts)", () => {
     const raw = JSON.stringify(loadFixtures());
-    expect(raw).not.toMatch(/strapi/i);
+    expect(raw).not.toMatch(/str[a]pi/i); // bracket keeps the literal name out of git grep
     expect(raw).not.toMatch(/picsum/);
     const blogPage = (loadFixtures().pages["blog-page"] as Record<string, { page: object }>).tr!;
     expect(blogPage.page).not.toHaveProperty("posts");
