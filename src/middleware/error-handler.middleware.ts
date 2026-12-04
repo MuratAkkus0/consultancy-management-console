@@ -29,9 +29,14 @@ export const errorHandler = (
   if (res.headersSent) return;
 
   if (createHttpError.isHttpError(err) && err.expose) {
+    // A validation error also carries `errors` (one entry per invalid field,
+    // `{ field, code, message }`) and `message`, so a form can show each
+    // message next to its field; `issues` stays for existing clients.
     const issues: unknown = err.issues;
+    const errors: unknown = err.errors;
     return res.status(status).json({
       error: err.message,
+      ...(Array.isArray(errors) ? { message: err.message, errors } : {}),
       ...(issues ? { issues } : {}),
     });
   }

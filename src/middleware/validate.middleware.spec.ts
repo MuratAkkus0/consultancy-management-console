@@ -1,4 +1,4 @@
-// validate*: reject invalid input with 400 + zod issues, and replace the
+// validate*: reject invalid input with 400 + per-field errors + zod issues, and replace the
 // request part with the parsed (coerced, stripped, defaulted) data.
 import type { Request, Response } from "express";
 import createHttpError from "http-errors";
@@ -26,10 +26,13 @@ const expectValidationError = (err: unknown, path: string) => {
   expect(createHttpError.isHttpError(err)).toBe(true);
   const httpErr = err as createHttpError.HttpError & {
     issues: { path: unknown[] }[];
+    errors: { field: string; message: string }[];
   };
   expect(httpErr.status).toBe(400);
-  expect(httpErr.message).toBe("Validation failed");
+  expect(httpErr.message).not.toBe("Validation failed");
+  expect(httpErr.message).toContain(path);
   expect(httpErr.issues.map((i) => i.path.join("."))).toContain(path);
+  expect(httpErr.errors.map((e) => e.field)).toContain(path);
 };
 
 describe("validateBody", () => {
