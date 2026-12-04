@@ -1,5 +1,6 @@
 import { pino, type DestinationStream, type LoggerOptions } from "pino";
 import { config } from "../config/config.js";
+import { serializeError } from "./log-fields.js";
 
 // Defence in depth: request serializers never emit headers or bodies, but an
 // object passed to a log call by hand still must not leak credentials or
@@ -34,6 +35,7 @@ export const loggerOptions: LoggerOptions = {
   base: null,
   timestamp: pino.stdTimeFunctions.isoTime,
   redact: { paths: REDACT_PATHS, censor: "[redacted]" },
+  serializers: { err: serializeError },
 };
 
 // Specs pass their own stream and level to read back what would be written.

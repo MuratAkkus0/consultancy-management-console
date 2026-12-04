@@ -3,7 +3,12 @@
 import { Writable } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { createLogger } from "./logger.js";
-import { authLogFields, errorCodes, toAuthLogLevel } from "./log-fields.js";
+import {
+  authLogFields,
+  errorCodes,
+  serializeError,
+  toAuthLogLevel,
+} from "./log-fields.js";
 
 const capture = () => {
   const lines: string[] = [];
@@ -146,5 +151,67 @@ describe("better-auth logger bridge", () => {
       status: 500,
     });
     expect(authLogFields([{ email: user.email }, null, 3])).toEqual({});
+  });
+});
+
+describe("serializeError", () => {
+  it("passes non-errors through", () => {
+    expect(serializeError("boom")).toBe("boom");
+    expect(serializeError(undefined)).toBeUndefined();
+  });
+
+  it("keeps type, message, stack and the safe codes of a plain error", () => {
+    const err = Object.assign(new Error("not found"), {
+      status: 404,
+      statusCode: 404,
+      code: "E_NF",
+      secretField: "keep-out",
+    });
+    const out = serializeError(err) as Record<string, unknown>;
+
+    expect(out).toMatchObject({
+      type: "Error",
+      message: "not found",
+      code: "E_NF",
+      status: 404,
+      statusCode: 404,
+    });
+    expect(String(out.stack)).toContain("not found");
+    expect(out).not.toHaveProperty("secretField");
+    expect(out).not.toHaveProperty("causeCode");
+  });
+
+  it("drops params from message and stack but keeps the cause code", () => {
+    const err = new Error("Failed query: select $1\nparams: a@b.c,secret", {
+      cause: { code: "23505", detail: "Key (email)=(a@b.c)" },
+    });
+    Object.assign(err, { query: "select $1", params: ["a@b.c"] });
+    const out = serializeError(err) as Record<string, unknown>;
+
+    expect(out.message).toBe("Failed query: select $1\nparams: [redacted]");
+    expect(out.query).toBe("select $1");
+    expect(out.causeCode).toBe("23505");
+    expect(JSON.stringify(out)).not.toContain("a@b.c");
+  });
+
+  it("reduces an already-serialized error (pino-http wraps serializers)", () => {
+    const out = serializeError({
+      type: "DrizzleQueryError",
+      message: "Failed query: select $1\nparams: a@b.c: dup",
+      stack: "Error: Failed query\nparams: a@b.c\n    at x (y.js:1:1)",
+      params: ["a@b.c"],
+      query: "select $1",
+    }) as Record<string, unknown>;
+
+    expect(out.message).toBe("Failed query: select $1\nparams: [redacted]");
+    expect(out.stack).toBe(
+      "Error: Failed query\nparams: [redacted]\n    at x (y.js:1:1)",
+    );
+    expect(out).not.toHaveProperty("params");
+  });
+
+  it("passes plain objects without a type through", () => {
+    const value = { message: "x" };
+    expect(serializeError(value)).toBe(value);
   });
 });

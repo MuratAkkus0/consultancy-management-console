@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { pinoHttp } from "pino-http";
 import { logger } from "../lib/logger.js";
+import { serializeError } from "../lib/log-fields.js";
 
 // A caller-supplied id lets the frontend correlate its own logs, but it lands
 // verbatim in ours, so only a short, plain token is accepted.
@@ -27,9 +28,9 @@ const maskQuery = (url: string): string => {
       } catch {
         // A malformed escape is compared as written.
       }
-      return MASKED_QUERY_PARAMS.has(key.toLowerCase())
-        ? `${rawKey}=[redacted]`
-        : pair;
+      // `search[]=` and `search[0]=` count as `search`.
+      const name = key.replace(/\[[^\]]*\]$/, "").toLowerCase();
+      return MASKED_QUERY_PARAMS.has(name) ? `${rawKey}=[redacted]` : pair;
     })
     .join("&");
   return `${url.slice(0, start)}?${query}`;
@@ -75,6 +76,9 @@ export const requestLogger = pinoHttp({
       url: fullUrl(req.raw),
     }),
     res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
+    // pino-http brings its own err serializer; the shared one drops query
+    // params and pg details from 5xx lines (AKK-142).
+    err: serializeError,
   },
   customLogLevel: (_req, res, err) => {
     if (err || res.statusCode >= 500) return "error";
