@@ -97,6 +97,12 @@ const routes = [
   ["get", `${BASE}/${ID}/download-url`, undefined],
   ["patch", `${BASE}/${ID}`, { title: "x" }],
   ["delete", `${BASE}/${ID}`, undefined],
+  [
+    "post",
+    `${BASE}/${ID}/file`,
+    { fileName: "r.pdf", mimeType: "application/pdf", sizeBytes: 1000 },
+  ],
+  ["post", `${BASE}/${ID}/file/confirm`, { recoveryId: ids.entity }],
 ] as const;
 
 describe("invoice route guards", () => {
@@ -144,6 +150,8 @@ describe("invoice route guards", () => {
     ["get", `${BASE}/not-a-uuid/download-url`],
     ["patch", `${BASE}/not-a-uuid`],
     ["delete", `${BASE}/not-a-uuid`],
+    ["post", `${BASE}/not-a-uuid/file`],
+    ["post", `${BASE}/not-a-uuid/file/confirm`],
   ] as const)("%s %s: 400 on a non-uuid id", async (method, path) => {
     signInAs("admin");
     const res = await request(server)[method](path).send({ title: "x" });
@@ -699,5 +707,109 @@ describe("DELETE /api/v1/invoices/:id", () => {
     const res = await request(server).delete(path);
     expect(res.status).toBe(404);
     expect(res.body.error).toBe("Invoice not found.");
+  });
+});
+
+// File recovery (AKK-302): HTTP layer only; the service logic is covered by
+// invoices.recovery.spec.ts.
+describe("POST /api/v1/invoices/:id/file", () => {
+  const path = `${BASE}/${ID}/file`;
+  const body = (over: Record<string, unknown> = {}) => ({
+    fileName: "restored.pdf",
+    mimeType: "application/pdf",
+    sizeBytes: 1000,
+    ...over,
+  });
+
+  it.each([
+    ["a non-PDF type", { mimeType: "image/png" }],
+    ["more than 10 MB", { sizeBytes: 10 * 1024 * 1024 + 1 }],
+    ["an empty file", { sizeBytes: 0 }],
+    ["a blank name", { fileName: "  " }],
+  ])("400 (no query) for %s", async (_, over) => {
+    signInAs("admin");
+    const res = await request(server).post(path).send(body(over));
+    expect(res.status).toBe(400);
+    expect(fakeDb.queries).toHaveLength(0);
+  });
+
+  it("404 for an unknown or deleted invoice", async () => {
+    signInAs("admin");
+    fakeDb.queue(undefined);
+    const res = await request(server).post(path).send(body());
+    expect(res.status).toBe(404);
+    expect(fakeDb.queries[0]!.sql).toContain('"deleted_at" is null');
+    expect(getUploadUrl).not.toHaveBeenCalled();
+  });
+
+  it("409 for an intact file", async () => {
+    signInAs("admin");
+    fakeDb.queue(invoiceRow({ storedEtag: '"etag-1"' }));
+    headObject.mockResolvedValue(storedMatching);
+    const res = await request(server).post(path).send(body());
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe(
+      "This invoice's file is intact and cannot be replaced.",
+    );
+    expect(fakeDb.writes).toHaveLength(0);
+  });
+
+  it("201 with the recovery id and a presigned POST for a missing file", async () => {
+    signInAs("admin");
+    fakeDb
+      .queue(
+        invoiceRow({
+          storedEtag: '"etag-1"',
+          // The driver maps timestamps to Date; the key folder derives from it.
+          invoiceDate: new Date("2026-03-15T10:00:00.000Z"),
+        }),
+      )
+      .on(/^insert into "invoice_file_recoveries"/, []);
+    headObject.mockResolvedValue({ exists: false });
+    getUploadUrl.mockResolvedValue({
+      upload: { url: "https://s3.test/bucket", fields: { key: "k" } },
+    });
+    const res = await request(server).post(path).send(body());
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({
+      recoveryId: expect.any(String),
+      upload: { url: "https://s3.test/bucket", fields: { key: "k" } },
+    });
+    const insert = fakeDb.writes.find((q) =>
+      q.sql.startsWith('insert into "invoice_file_recoveries"'),
+    );
+    expect(insert?.params).toEqual(
+      expect.arrayContaining([ID, "missing", FILE_KEY, ids.admin]),
+    );
+    const [newKey] = getUploadUrl.mock.calls[0]!;
+    expect(newKey).toBe(
+      `private/invoices/2026/03/${res.body.recoveryId as string}.pdf`,
+    );
+  });
+});
+
+describe("POST /api/v1/invoices/:id/file/confirm", () => {
+  const path = `${BASE}/${ID}/file/confirm`;
+
+  it.each([[{}], [{ recoveryId: "nope" }]])(
+    "400 (no query) for body %j",
+    async (body) => {
+      signInAs("admin");
+      const res = await request(server).post(path).send(body);
+      expect(res.status).toBe(400);
+      expect(fakeDb.queries).toHaveLength(0);
+    },
+  );
+
+  it("404 when the recovery does not belong to this invoice", async () => {
+    signInAs("admin");
+    fakeDb.queue({ id: ID }, undefined);
+    const res = await request(server)
+      .post(path)
+      .send({ recoveryId: ids.entity });
+    expect(res.status).toBe(404);
+    expect(fakeDb.queries[1]!.sql).toContain('"invoice_id" =');
+    expect(fakeDb.queries[1]!.params).toContain(ID);
+    expect(headObject).not.toHaveBeenCalled();
   });
 });
