@@ -1,0 +1,41 @@
+{
+  "tr": {
+    "header": {
+      "badge": "Nutzungsbedingungen",
+      "title": "Nutzungsbedingungen",
+      "subtitle": "Nutzungsbedingungen"
+    },
+    "sections": [
+      {
+        "title": "Kuruma özel metin",
+        "content": "Bu sayfanın içeriği kurulum sırasında kurum tarafından sağlanır."
+      }
+    ]
+  },
+  "en": {
+    "header": {
+      "badge": "Nutzungsbedingungen",
+      "title": "Nutzungsbedingungen",
+      "subtitle": "Nutzungsbedingungen"
+    },
+    "sections": [
+      {
+        "title": "Organisation-specific text",
+        "content": "The content of this page is supplied by the organisation during setup."
+      }
+    ]
+  },
+  "de": {
+    "header": {
+      "badge": "Nutzungsbedingungen",
+      "title": "Nutzungsbedingungen",
+      "subtitle": "Nutzungsbedingungen"
+    },
+    "sections": [
+      {
+        "title": "Organisationsspezifischer Text",
+        "content": "Der Inhalt dieser Seite wird bei der Einrichtung von der Organisation bereitgestellt."
+      }
+    ]
+  }
+}

@@ -25,6 +25,9 @@ export const consultantProfilesTable = pgTable("consultant_profiles", {
   certifications: jsonb().$type<ConsultantCertificate[]>(),
   maxActiveStudents: integer("max_active_students").notNull().default(5),
   isAvailable: boolean("is_available").notNull().default(true),
+  // May edit public site content and the blog (AKK-322). Only an admin can
+  // change it, via PATCH /consultants/:id/content-permission.
+  canManageContent: boolean("can_manage_content").notNull().default(false),
   ...timestamps,
 });
 

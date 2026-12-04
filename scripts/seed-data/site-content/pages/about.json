@@ -1,0 +1,263 @@
+{
+  "tr": {
+    "header": {
+      "badge": "Biz Kimiz",
+      "title": "Hakkımızda",
+      "subtitle": "Uluslararası eğitimi her öğrenci için erişilebilir kılma misyonuyla çalışıyoruz."
+    },
+    "mission": {
+      "title": "Misyonumuz",
+      "text": "EduDanışman olarak, her öğrencinin yurt dışında dünya standartlarında bir üniversitede okuma fırsatını hak ettiğine inanıyoruz. Misyonumuz, doğru program seçiminden yeni bir ülkeye yerleşmeye kadar kişiselleştirilmiş, uçtan uca rehberlik sağlamaktır."
+    },
+    "vision": {
+      "title": "Vizyonumuz",
+      "text": "En güvenilir yurt dışı eğitim danışmanlık şirketi olmak ve öğrencilerin geleceklerini güvenle şekillendirmelerine yardımcı olmak. Sınırların kaliteli eğitime erişimi sınırlamadığı bir dünya hayal ediyoruz."
+    },
+    "stats": [
+      {
+        "label": "Yıllık Deneyim",
+        "value": 10,
+        "suffix": "+"
+      },
+      {
+        "label": "Yerleştirilen Öğrenci",
+        "value": 500,
+        "suffix": "+"
+      },
+      {
+        "label": "Partner Üniversite",
+        "value": 52,
+        "suffix": ""
+      },
+      {
+        "label": "Vize Başarı Oranı",
+        "value": 98,
+        "suffix": "%"
+      }
+    ],
+    "values": {
+      "title": "Değerlerimiz",
+      "items": [
+        {
+          "title": "Güven",
+          "desc": "Her adımda şeffaflık ve dürüstlük ile uzun vadeli ilişkiler kuruyoruz."
+        },
+        {
+          "title": "Mükemmellik",
+          "desc": "İlk görüşmeden varış sonrasına kadar danışmanlıkta en yüksek standartları hedefliyoruz."
+        },
+        {
+          "title": "Empati",
+          "desc": "Yurt dışı eğitim zorluklarını anlıyor ve öğrencilerimize ailemiz gibi destek oluyoruz."
+        },
+        {
+          "title": "Yenilikçilik",
+          "desc": "Politikalar, burslar ve fırsatlar konusunda güncel bilgilerle önde kalıyoruz."
+        }
+      ]
+    },
+    "team": {
+      "title": "Ekibimizle Tanışın",
+      "items": [
+        {
+          "name": "Ayşe Yılmaz",
+          "role": "Kurucu & Kıdemli Danışman",
+          "desc": "10+ yıl uluslararası eğitim danışmanlığı deneyimi."
+        },
+        {
+          "name": "Mehmet Demir",
+          "role": "Vize Uzmanı",
+          "desc": "%98 başarı oranıyla öğrenci vize süreçlerinde uzmanlaşmıştır."
+        },
+        {
+          "name": "Zeynep Kaya",
+          "role": "Akademik Danışman",
+          "desc": "Üniversite başvuruları ve burs stratejileri konusunda uzman."
+        }
+      ]
+    },
+    "cta": {
+      "title": "Yolculuğunuza Başlamaya Hazır mısınız?",
+      "subtitle": "Ücretsiz danışmanlık randevusu alın ve hayalinizdeki üniversiteye ilk adımı atın.",
+      "button": "Ücretsiz Danışmanlık Alın"
+    },
+    "seo": {
+      "title": "Hakkımızda — EduDanışman",
+      "description": "EduDanışman hakkında, misyonumuz ve uzman ekibimiz hakkında bilgi alın."
+    }
+  },
+  "en": {
+    "header": {
+      "badge": "Who We Are",
+      "title": "About Us",
+      "subtitle": "We're on a mission to make international education accessible for every student."
+    },
+    "mission": {
+      "title": "Our Mission",
+      "text": "At EduDanışman, we believe every student deserves the opportunity to study at a world-class university abroad. Our mission is to provide personalized, end-to-end guidance — from choosing the right program to settling into a new country."
+    },
+    "vision": {
+      "title": "Our Vision",
+      "text": "To be the most trusted study-abroad consultancy, empowering students to shape their future with confidence. We envision a world where borders don't limit access to quality education."
+    },
+    "stats": [
+      {
+        "label": "Years of Experience",
+        "value": 10,
+        "suffix": "+"
+      },
+      {
+        "label": "Students Placed",
+        "value": 500,
+        "suffix": "+"
+      },
+      {
+        "label": "Partner Universities",
+        "value": 52,
+        "suffix": ""
+      },
+      {
+        "label": "Visa Success Rate",
+        "value": 98,
+        "suffix": "%"
+      }
+    ],
+    "values": {
+      "title": "Our Values",
+      "items": [
+        {
+          "title": "Trust",
+          "desc": "We build long-term relationships through transparency and honesty in every step."
+        },
+        {
+          "title": "Excellence",
+          "desc": "We aim for the highest standards in consultancy, from first meeting to post-arrival."
+        },
+        {
+          "title": "Empathy",
+          "desc": "We understand the challenges of studying abroad and support students like family."
+        },
+        {
+          "title": "Innovation",
+          "desc": "We stay ahead with up-to-date knowledge on policies, scholarships, and opportunities."
+        }
+      ]
+    },
+    "team": {
+      "title": "Meet Our Team",
+      "items": [
+        {
+          "name": "Ayşe Yılmaz",
+          "role": "Founder & Senior Consultant",
+          "desc": "10+ years of experience in international education consultancy."
+        },
+        {
+          "name": "Mehmet Demir",
+          "role": "Visa Specialist",
+          "desc": "Specializes in student visa processes with a 98% success rate."
+        },
+        {
+          "name": "Zeynep Kaya",
+          "role": "Academic Advisor",
+          "desc": "Expert in university applications and scholarship strategies."
+        }
+      ]
+    },
+    "cta": {
+      "title": "Ready to Start Your Journey?",
+      "subtitle": "Book a free consultation and take the first step toward your dream university.",
+      "button": "Get Free Consultation"
+    },
+    "seo": {
+      "title": "About Us — EduDanışman",
+      "description": "Learn more about EduDanışman, our mission, and our expert team."
+    }
+  },
+  "de": {
+    "header": {
+      "badge": "Wer wir sind",
+      "title": "Über uns",
+      "subtitle": "Es ist unsere Mission, internationale Bildung für jeden Studenten zugänglich zu machen."
+    },
+    "mission": {
+      "title": "Unsere Mission",
+      "text": "Bei EduDanışman glauben wir, dass jeder Student die Chance verdient, an einer erstklassigen Universität im Ausland zu studieren. Unsere Mission ist es, eine personalisierte, umfassende Beratung zu bieten – von der Auswahl des richtigen Programms bis zur Eingewöhnung in ein neues Land."
+    },
+    "vision": {
+      "title": "Unsere Vision",
+      "text": "Die vertrauenswürdigste Studienberatung im Ausland zu sein, die Studenten befähigt, ihre Zukunft mit Zuversicht zu gestalten. Wir stellen uns eine Welt vor, in der Grenzen den Zugang zu hochwertiger Bildung nicht einschränken."
+    },
+    "stats": [
+      {
+        "label": "Jahre Erfahrung",
+        "value": 10,
+        "suffix": "+"
+      },
+      {
+        "label": "Vermittelte Studenten",
+        "value": 500,
+        "suffix": "+"
+      },
+      {
+        "label": "Partneruniversitäten",
+        "value": 52,
+        "suffix": ""
+      },
+      {
+        "label": "Visumserfolgsrate",
+        "value": 98,
+        "suffix": "%"
+      }
+    ],
+    "values": {
+      "title": "Unsere Werte",
+      "items": [
+        {
+          "title": "Vertrauen",
+          "desc": "Wir bauen langfristige Beziehungen durch Transparenz und Ehrlichkeit in jedem Schritt auf."
+        },
+        {
+          "title": "Exzellenz",
+          "desc": "Wir streben nach den höchsten Standards in der Beratung, vom ersten Gespräch bis nach der Ankunft."
+        },
+        {
+          "title": "Empathie",
+          "desc": "Wir verstehen die Herausforderungen des Auslandsstudiums und unterstützen Studenten wie Familie."
+        },
+        {
+          "title": "Innovation",
+          "desc": "Wir bleiben mit aktuellen Kenntnissen über Richtlinien, Stipendien und Möglichkeiten an der Spitze."
+        }
+      ]
+    },
+    "team": {
+      "title": "Lernen Sie unser Team kennen",
+      "items": [
+        {
+          "name": "Ayşe Yılmaz",
+          "role": "Gründerin & Seniorberaterin",
+          "desc": "10+ Jahre Erfahrung in der internationalen Bildungsberatung."
+        },
+        {
+          "name": "Mehmet Demir",
+          "role": "Visumsspezialist",
+          "desc": "Spezialisiert auf Studentenvisumsverfahren mit einer Erfolgsquote von 98%."
+        },
+        {
+          "name": "Zeynep Kaya",
+          "role": "Akademische Beraterin",
+          "desc": "Expertin für Universitätsbewerbungen und Stipendienstrategien."
+        }
+      ]
+    },
+    "cta": {
+      "title": "Bereit, Ihre Reise zu beginnen?",
+      "subtitle": "Buchen Sie eine kostenlose Beratung und machen Sie den ersten Schritt zu Ihrer Traumuniversität.",
+      "button": "Kostenlose Beratung erhalten"
+    },
+    "seo": {
+      "title": "Über uns — EduDanışman",
+      "description": "Erfahren Sie mehr über EduDanışman, unsere Mission und unser Expertenteam."
+    }
+  }
+}

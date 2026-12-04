@@ -1,0 +1,101 @@
+{
+  "tr": {
+    "cta": {
+      "badge": "🎯 Kontenjan Sınırlı",
+      "title": "Hayallerine bir adım daha yaklaş!",
+      "description": "✨ Ücretsiz ön görüşme için hemen randevu al, uzman ekibimiz sana rehberlik etsin. ✨",
+      "primaryBtnText": "📞 Randevu Al",
+      "primaryBtnIcon": "⚡",
+      "secondaryBtn": "🎁 Fırsatları Keşfet"
+    },
+    "brand": "EduDanışman",
+    "tagline": "Yurt dışı eğitimde güvenilir adres.",
+    "quickLinksTitle": "Hızlı Linkler",
+    "quickLinks": [
+      {
+        "href": "/about",
+        "label": "Hakkımızda"
+      },
+      {
+        "href": "/services",
+        "label": "Hizmetler"
+      },
+      {
+        "href": "/success-stories",
+        "label": "Başarı Hikayeleri"
+      }
+    ],
+    "contactTitle": "İletişim",
+    "phoneLabel": "0850 123 45 67",
+    "emailLabel": "info@edudanisman.com",
+    "socialTitle": "Sosyal Medya",
+    "languageSelectLabel": "Dil seçimi",
+    "copyright": "© 2025 EduDanışman - KVKK & Gizlilik Politikası"
+  },
+  "en": {
+    "cta": {
+      "badge": "🎯 Limited Spots",
+      "title": "One step closer to your dreams!",
+      "description": "✨ Book a free consultation now — our expert team will guide you. ✨",
+      "primaryBtnText": "📞 Book Appointment",
+      "primaryBtnIcon": "⚡",
+      "secondaryBtn": "🎁 Explore Opportunities"
+    },
+    "brand": "EduDanışman",
+    "tagline": "Your trusted partner for studying abroad.",
+    "quickLinksTitle": "Quick Links",
+    "quickLinks": [
+      {
+        "href": "/about",
+        "label": "About Us"
+      },
+      {
+        "href": "/services",
+        "label": "Services"
+      },
+      {
+        "href": "/pricing",
+        "label": "Pricing"
+      }
+    ],
+    "contactTitle": "Contact",
+    "phoneLabel": "0850 123 45 67",
+    "emailLabel": "info@edudanisman.com",
+    "socialTitle": "Social Media",
+    "languageSelectLabel": "Language selection",
+    "copyright": "© 2025 EduDanışman - Privacy & GDPR"
+  },
+  "de": {
+    "cta": {
+      "badge": "🎯 Begrenzte Plätze",
+      "title": "Einen Schritt näher an Ihren Träumen!",
+      "description": "✨ Buchen Sie jetzt eine kostenlose Beratung – unser Expertenteam wird Sie begleiten. ✨",
+      "primaryBtnText": "📞 Termin buchen",
+      "primaryBtnIcon": "⚡",
+      "secondaryBtn": "🎁 Möglichkeiten entdecken"
+    },
+    "brand": "EduDanışman",
+    "tagline": "Ihr vertrauenswürdiger Partner für das Studium im Ausland.",
+    "quickLinksTitle": "Quick Links",
+    "quickLinks": [
+      {
+        "href": "/about",
+        "label": "Über uns"
+      },
+      {
+        "href": "/services",
+        "label": "Leistungen"
+      },
+      {
+        "href": "/pricing",
+        "label": "Preise"
+      }
+    ],
+    "contactTitle": "Kontakt",
+    "phoneLabel": "0850 123 45 67",
+    "emailLabel": "info@edudanisman.com",
+    "socialTitle": "Soziale Medien",
+    "languageSelectLabel": "Sprachauswahl",
+    "copyright": "© 2025 EduDanışman - Datenschutz & GDPR"
+  }
+}

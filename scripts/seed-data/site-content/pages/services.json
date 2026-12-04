@@ -1,0 +1,335 @@
+{
+  "tr": {
+    "header": {
+      "badge": "Uzman Kadro & Güvenilir Danışmanlık",
+      "title": "Hizmetlerimiz",
+      "description": "Yurt dışı eğitim yolculuğunuzda yanınızdayız. Aşağıdaki hizmetlerimizi inceleyin, detaylı bilgi almak için kartlara tıklayın."
+    },
+    "detailLinkLabel": "Detaylı Bilgi →",
+    "cards": [
+      {
+        "id": "bachelor",
+        "icon": "fas fa-graduation-cap",
+        "title": "Bachelorstudium",
+        "desc": "Lisans programlarına başvuru, üniversite seçimi ve kabul süreci."
+      },
+      {
+        "id": "master",
+        "icon": "fas fa-user-graduate",
+        "title": "Masterstudium",
+        "desc": "Yüksek lisans program seçimi, başvuru ve kabul takibi."
+      },
+      {
+        "id": "promotion",
+        "icon": "fas fa-certificate",
+        "title": "Promotion",
+        "desc": "Doktora programları, tez konusu belirleme ve danışmanlık."
+      },
+      {
+        "id": "ausbildung",
+        "icon": "fas fa-wrench",
+        "title": "Ausbildung",
+        "desc": "Mesleki eğitim programları ve staj imkanları."
+      },
+      {
+        "id": "arbeit",
+        "icon": "fas fa-briefcase",
+        "title": "Arbeitvisum & Karriere",
+        "desc": "Çalışma vizesi, iş başvurusu ve kariyer planlaması."
+      }
+    ],
+    "details": {
+      "bachelor": {
+        "title": "Bachelorstudium",
+        "iconClass": "fas fa-graduation-cap",
+        "description": "Lisans programları için kapsamlı başvuru desteği. Doğru üniversite ve program seçimi, belge hazırlığı ve kabul sürecinde rehberlik sağlıyoruz.",
+        "features": [
+          "Üniversite ve program seçimi danışmanlığı",
+          "Başvuru belgelerinin hazırlanması",
+          "Motivasyon mektubu ve CV incelemesi",
+          "Kabul takibi ve geri bildirim",
+          "Yola çıkmadan önce oryantasyon"
+        ]
+      },
+      "master": {
+        "title": "Masterstudium",
+        "iconClass": "fas fa-user-graduate",
+        "description": "Yüksek lisans program başvurularında uzman rehberlik. Akademik geçmişinize ve kariyer hedeflerinize uygun programı bulmanıza yardımcı oluyoruz.",
+        "features": [
+          "Yüksek lisans program eşleştirme ve seçimi",
+          "Başvuru stratejisi ve zaman planlaması",
+          "Niyet mektubu ve referans mektupları",
+          "Burs ve finansman desteği",
+          "Lisansüstü programlar için mülakat hazırlığı"
+        ]
+      },
+      "promotion": {
+        "title": "Promotion (Doktora)",
+        "iconClass": "fas fa-certificate",
+        "description": "Doktora başvurularında destek. Araştırma fırsatlarını belirlemenize, danışmanlarla bağlantı kurmanıza ve güçlü araştırma önerileri hazırlamanıza yardımcı oluyoruz.",
+        "features": [
+          "Araştırma alanı ve danışman belirleme",
+          "Araştırma önerisi yazım desteği",
+          "Doktora pozisyon başvuru desteği",
+          "Burs ve fon fırsatları",
+          "Araştırmacılar için vize ve yerleşim rehberliği"
+        ]
+      },
+      "ausbildung": {
+        "title": "Ausbildung",
+        "iconClass": "fas fa-wrench",
+        "description": "Almanya'da mesleki eğitim programları. Doğru Ausbildung pozisyonunu bulmanıza ve başvuru ile vize sürecinde size rehberlik ediyoruz.",
+        "features": [
+          "Mesleki eğitim programı seçimi",
+          "Alman şirket ve okullarına başvuru",
+          "Sözleşme ve belge incelemesi",
+          "Mesleki eğitim için vize başvuru desteği",
+          "Konaklama ve entegrasyon desteği"
+        ]
+      },
+      "arbeit": {
+        "title": "Arbeitvisum & Karriere",
+        "iconClass": "fas fa-briefcase",
+        "description": "Çalışma vizesi ve kariyer hizmetleri. Profesyonellerin yurt dışında iş fırsatları bulmasına ve çalışma vizesi sürecini sorunsuz bir şekilde yönetmesine yardımcı oluyoruz.",
+        "features": [
+          "İş arama stratejisi ve başvuru desteği",
+          "CV ve mülakat hazırlığı",
+          "Çalışma vizesi belge rehberliği",
+          "İş sözleşmesi incelemesi",
+          "Yerleşim ve uyum desteği"
+        ]
+      }
+    },
+    "popup": {
+      "infoBtn": "Hemen Bilgi Al",
+      "infoRequestAlertPrefix": "📞 ",
+      "infoRequestAlertSuffix": " hizmetimiz hakkında detaylı bilgi almak için bize ulaşın: 0 555 123 45 67 veya info@egitimdanismanlik.com"
+    },
+    "seo": {
+      "title": "Hizmetlerimiz — EduDanışman",
+      "description": "Lisans, yüksek lisans, doktora, mesleki eğitim ve çalışma vizesi hizmetlerimiz."
+    }
+  },
+  "en": {
+    "header": {
+      "badge": "Expert Team & Trusted Consultancy",
+      "title": "Our Services",
+      "description": "We're with you on your study abroad journey. Review our services below and click cards for details."
+    },
+    "detailLinkLabel": "Learn More →",
+    "cards": [
+      {
+        "id": "bachelor",
+        "icon": "fas fa-graduation-cap",
+        "title": "Bachelorstudium",
+        "desc": "Bachelor's degree programs, university selection, and admission process."
+      },
+      {
+        "id": "master",
+        "icon": "fas fa-user-graduate",
+        "title": "Masterstudium",
+        "desc": "Master's program selection, application, and admission tracking."
+      },
+      {
+        "id": "promotion",
+        "icon": "fas fa-certificate",
+        "title": "Promotion",
+        "desc": "PhD programs, thesis topic selection, and supervision."
+      },
+      {
+        "id": "ausbildung",
+        "icon": "fas fa-wrench",
+        "title": "Ausbildung",
+        "desc": "Vocational training programs and internship opportunities."
+      },
+      {
+        "id": "arbeit",
+        "icon": "fas fa-briefcase",
+        "title": "Arbeitvisum & Karriere",
+        "desc": "Work visa, job applications, and career planning."
+      }
+    ],
+    "details": {
+      "bachelor": {
+        "title": "Bachelorstudium",
+        "iconClass": "fas fa-graduation-cap",
+        "description": "Comprehensive support for bachelor's degree applications. We help you choose the right university and program, prepare your documents, and guide you through the admission process.",
+        "features": [
+          "University and program selection guidance",
+          "Application document preparation",
+          "Motivation letter and CV review",
+          "Admission tracking and follow-up",
+          "Pre-departure orientation"
+        ]
+      },
+      "master": {
+        "title": "Masterstudium",
+        "iconClass": "fas fa-user-graduate",
+        "description": "Expert guidance for master's program applications. We help you find the perfect program matching your academic background and career aspirations.",
+        "features": [
+          "Master's program matching and selection",
+          "Application strategy and timeline planning",
+          "Statement of purpose and recommendation letters",
+          "Scholarship and funding assistance",
+          "Interview preparation for graduate programs"
+        ]
+      },
+      "promotion": {
+        "title": "Promotion (PhD)",
+        "iconClass": "fas fa-certificate",
+        "description": "Support for doctoral applications. We help you identify research opportunities, connect with supervisors, and prepare strong research proposals.",
+        "features": [
+          "Research area and supervisor identification",
+          "Research proposal writing assistance",
+          "PhD position application support",
+          "Funding and scholarship opportunities",
+          "Visa and relocation guidance for researchers"
+        ]
+      },
+      "ausbildung": {
+        "title": "Ausbildung",
+        "iconClass": "fas fa-wrench",
+        "description": "Vocational training programs in Germany. We help you find the right Ausbildung position and guide you through the application and visa process.",
+        "features": [
+          "Vocational program selection guidance",
+          "Application to German companies and schools",
+          "Contract and document review",
+          "Visa application assistance for vocational training",
+          "Accommodation and integration support"
+        ]
+      },
+      "arbeit": {
+        "title": "Arbeitvisum & Karriere",
+        "iconClass": "fas fa-briefcase",
+        "description": "Work visa and career services. We help professionals find job opportunities abroad and navigate the work visa process smoothly.",
+        "features": [
+          "Job search strategy and application support",
+          "CV and interview preparation",
+          "Work visa document guidance",
+          "Employment contract review",
+          "Relocation and settlement assistance"
+        ]
+      }
+    },
+    "popup": {
+      "infoBtn": "Get Info Now",
+      "infoRequestAlertPrefix": "📞 For details about our ",
+      "infoRequestAlertSuffix": " service, contact us: 0 555 123 45 67 or info@egitimdanismanlik.com"
+    },
+    "seo": {
+      "title": "Services — EduDanışman",
+      "description": "Bachelor's, master's, PhD, vocational training, and work visa services."
+    }
+  },
+  "de": {
+    "header": {
+      "badge": "Expertenteam & vertrauenswürdige Beratung",
+      "title": "Unsere Leistungen",
+      "description": "Wir begleiten Sie auf Ihrer Reise ins Auslandsstudium. Sehen Sie sich unten unsere Dienste an und klicken Sie auf die Karten für Details."
+    },
+    "detailLinkLabel": "Mehr erfahren →",
+    "cards": [
+      {
+        "id": "bachelor",
+        "icon": "fas fa-graduation-cap",
+        "title": "Bachelorstudium",
+        "desc": "Bachelorstudiengänge, Hochschulauswahl und Zulassungsverfahren."
+      },
+      {
+        "id": "master",
+        "icon": "fas fa-user-graduate",
+        "title": "Masterstudium",
+        "desc": "Masterstudiengangauswahl, Bewerbung und Zulassungsverfolgung."
+      },
+      {
+        "id": "promotion",
+        "icon": "fas fa-certificate",
+        "title": "Promotion",
+        "desc": "Promotionsprogramme, Themenauswahl und Betreuung."
+      },
+      {
+        "id": "ausbildung",
+        "icon": "fas fa-wrench",
+        "title": "Ausbildung",
+        "desc": "Berufsausbildungsprogramme und Praktikumsmöglichkeiten."
+      },
+      {
+        "id": "arbeit",
+        "icon": "fas fa-briefcase",
+        "title": "Arbeitvisum & Karriere",
+        "desc": "Arbeitsvisum, Bewerbungen und Karriereplanung."
+      }
+    ],
+    "details": {
+      "bachelor": {
+        "title": "Bachelorstudium",
+        "iconClass": "fas fa-graduation-cap",
+        "description": "Umfassende Unterstützung bei Bachelor-Bewerbungen. Wir helfen Ihnen bei der Auswahl der richtigen Universität und des richtigen Studiengangs, bereiten Ihre Unterlagen vor und begleiten Sie durch das Zulassungsverfahren.",
+        "features": [
+          "Beratung zu Universität und Studiengangwahl",
+          "Vorbereitung der Bewerbungsunterlagen",
+          "Überprüfung von Motivationsschreiben und Lebenslauf",
+          "Zulassungsverfolgung und Rückmeldung",
+          "Orientierung vor der Abreise"
+        ]
+      },
+      "master": {
+        "title": "Masterstudium",
+        "iconClass": "fas fa-user-graduate",
+        "description": "Fachkundige Beratung für Master-Bewerbungen. Wir helfen Ihnen, das perfekte Programm zu finden, das Ihrem akademischen Hintergrund und Ihren Karrierezielen entspricht.",
+        "features": [
+          "Master-Programm-Matching und Auswahl",
+          "Bewerbungsstrategie und Zeitplanung",
+          "Motivationsschreiben und Empfehlungsschreiben",
+          "Stipendien- und Finanzierungsunterstützung",
+          "Vorbereitung auf Vorstellungsgespräche"
+        ]
+      },
+      "promotion": {
+        "title": "Promotion (PhD)",
+        "iconClass": "fas fa-certificate",
+        "description": "Unterstützung bei Promotionsbewerbungen. Wir helfen Ihnen, Forschungsmöglichkeiten zu identifizieren, Kontakt zu Betreuern aufzunehmen und starke Forschungsanträge vorzubereiten.",
+        "features": [
+          "Identifizierung von Forschungsbereich und Betreuer",
+          "Unterstützung bei der Erstellung von Forschungsanträgen",
+          "Unterstützung bei Promotionsstellenbewerbungen",
+          "Stipendien- und Fördermöglichkeiten",
+          "Visum- und Umzugsberatung für Forscher"
+        ]
+      },
+      "ausbildung": {
+        "title": "Ausbildung",
+        "iconClass": "fas fa-wrench",
+        "description": "Berufsausbildungsprogramme in Deutschland. Wir helfen Ihnen, die richtige Ausbildungsposition zu finden und begleiten Sie durch den Bewerbungs- und Visumsprozess.",
+        "features": [
+          "Auswahlberatung für Ausbildungsprogramme",
+          "Bewerbung bei deutschen Unternehmen und Schulen",
+          "Vertrags- und Dokumentenprüfung",
+          "Visumsantragshilfe für die Berufsausbildung",
+          "Unterstützung bei Unterkunft und Integration"
+        ]
+      },
+      "arbeit": {
+        "title": "Arbeitvisum & Karriere",
+        "iconClass": "fas fa-briefcase",
+        "description": "Arbeitsvisum- und Karriereservices. Wir helfen Fachkräften, Jobmöglichkeiten im Ausland zu finden und den Arbeitsvisumsprozess reibungslos zu gestalten.",
+        "features": [
+          "Jobsuchstrategie und Bewerbungsunterstützung",
+          "Lebenslauf- und Vorstellungsgesprächsvorbereitung",
+          "Beratung zu Arbeitsvisum-Dokumenten",
+          "Prüfung von Arbeitsverträgen",
+          "Unterstützung bei Umzug und Integration"
+        ]
+      }
+    },
+    "popup": {
+      "infoBtn": "Jetzt informieren",
+      "infoRequestAlertPrefix": "📞 Für Details zu unserem ",
+      "infoRequestAlertSuffix": " Dienst kontaktieren Sie uns bitte: 0 555 123 45 67 oder info@egitimdanismanlik.com"
+    },
+    "seo": {
+      "title": "Leistungen — EduDanışman",
+      "description": "Bachelor, Master, Promotion, Ausbildung und Arbeitsvisum."
+    }
+  }
+}

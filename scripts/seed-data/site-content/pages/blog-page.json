@@ -1,0 +1,116 @@
+{
+  "tr": {
+    "header": {
+      "badge": "Eğitim Blogu",
+      "backLink": "Ana Sayfaya Dön",
+      "title": "📖 Eğitim Blogu",
+      "subtitle": "Yurt dışı eğitim, vize süreçleri, dil kursları ve kariyer ipuçları"
+    },
+    "page": {
+      "loading": "Yükleniyor...",
+      "searchPlaceholder": "Blog yazısında ara... (örnek: vize, ingiltere)",
+      "searchBtn": "Ara",
+      "noResults": "🔍 Aradığınız kriterlerde yazı bulunamadı.",
+      "readMore": "Devamını oku →",
+      "popularTitle": "🔥 Popüler Yazılar",
+      "tagsTitle": "🏷️ Etiketler",
+      "tags": [
+        "Yurtdışı Eğitim",
+        "Vize İşlemleri",
+        "Burs Kazanma",
+        "IELTS",
+        "Almanya",
+        "İngiltere",
+        "Dil Okulu"
+      ],
+      "newsletterTitle": "📬 Bülten",
+      "newsletterDesc": "Yeni yazılardan haberdar olun.",
+      "newsletterPlaceholder": "E-posta adresiniz",
+      "newsletterBtn": "Abone Ol"
+    },
+    "seo": {
+      "title": "Blog — EduDanışman",
+      "description": "Yurt dışı eğitim, vize süreçleri, dil kursları ve kariyer ipuçları üzerine güncel yazılar."
+    },
+    "postSeo": {
+      "title": "Yazı — EduDanışman Blog",
+      "description": "EduDanışman blogundan eğitim, vize ve kariyer rehberleri."
+    }
+  },
+  "en": {
+    "header": {
+      "badge": "Education Blog",
+      "backLink": "Back to Home",
+      "title": "📖 Education Blog",
+      "subtitle": "Study abroad, visa processes, language courses, and career tips"
+    },
+    "page": {
+      "loading": "Loading...",
+      "searchPlaceholder": "Search blog posts... (e.g. visa, uk)",
+      "searchBtn": "Search",
+      "noResults": "🔍 No posts found for your criteria.",
+      "readMore": "Read More →",
+      "popularTitle": "🔥 Popular Posts",
+      "tagsTitle": "🏷️ Tags",
+      "tags": [
+        "Study Abroad",
+        "Visa Process",
+        "Scholarships",
+        "IELTS",
+        "Germany",
+        "United Kingdom",
+        "Language School"
+      ],
+      "newsletterTitle": "📬 Newsletter",
+      "newsletterDesc": "Stay up to date with new posts.",
+      "newsletterPlaceholder": "Your email address",
+      "newsletterBtn": "Subscribe"
+    },
+    "seo": {
+      "title": "Blog — EduDanışman",
+      "description": "Up-to-date articles on study abroad, visa processes, language courses, and career tips."
+    },
+    "postSeo": {
+      "title": "Post — EduDanışman Blog",
+      "description": "Education, visa, and career guides from the EduDanışman blog."
+    }
+  },
+  "de": {
+    "header": {
+      "badge": "Bildungsblog",
+      "backLink": "Zurück zur Startseite",
+      "title": "📖 Bildungsblog",
+      "subtitle": "Studium im Ausland, Visumsverfahren, Sprachkurse und Karrieretipps"
+    },
+    "page": {
+      "loading": "Laden...",
+      "searchPlaceholder": "Blogbeiträge durchsuchen... (z.B. Visum, UK)",
+      "searchBtn": "Suchen",
+      "noResults": "🔍 Keine Beiträge für Ihre Kriterien gefunden.",
+      "readMore": "Mehr lesen →",
+      "popularTitle": "🔥 Beliebte Beiträge",
+      "tagsTitle": "🏷️ Schlagwörter",
+      "tags": [
+        "Studium im Ausland",
+        "Visumsverfahren",
+        "Stipendien",
+        "IELTS",
+        "Deutschland",
+        "Vereinigtes Königreich",
+        "Sprachschule"
+      ],
+      "newsletterTitle": "📬 Newsletter",
+      "newsletterDesc": "Bleiben Sie mit neuen Beiträgen auf dem Laufenden.",
+      "newsletterPlaceholder": "Ihre E-Mail-Adresse",
+      "newsletterBtn": "Abonnieren"
+    },
+    "seo": {
+      "title": "Blog — EduDanışman",
+      "description": "Aktuelle Artikel zu Studium im Ausland, Visumsverfahren, Sprachkursen und Karrieretipps."
+    },
+    "postSeo": {
+      "title": "Beitrag — EduDanışman Blog",
+      "description": "Bildungs-, Visums- und Karriereratgeber aus dem EduDanışman Blog."
+    }
+  }
+}
