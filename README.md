@@ -134,6 +134,31 @@ S3 credentials are read from the standard AWS environment variables.
 | `npm run db:migrate` | Apply migrations |
 | `npm run db:studio` | Drizzle Studio |
 | `npm run seed:admin` / `npm run seed:languages` | Seed data |
+| `npm run seed:demo` / `seed:demo:remove` / `seed:demo:check` | Fictional demo data (see below) |
+
+### Demo data
+
+`npm run seed:demo` fills the database with a fictional study-abroad agency:
+5 consultants, 30 students in different stages (each assigned to a
+consultant), 6 courses with enrolments, applications, appointments,
+conversations with messages, payments and required documents. No document
+or invoice files are created, so nothing points at a missing S3 object.
+
+- Every demo user has an `@demo.akkusstudio.com` email; that domain is the
+  only marker. All demo users sign in with the password from
+  `DEMO_SEED_PASSWORD` (min. 8 characters, never printed). No verification
+  mail is sent.
+- Insert-only and idempotent: re-running adds nothing and never changes an
+  existing row. Reference rows it may add if missing (countries DE/AT/NL,
+  six document types, languages) are kept on removal.
+- `npm run seed:demo:remove` deletes only demo users and their rows. If any
+  real row references a demo user (for example a real student assigned to a
+  demo consultant) it deletes nothing and lists the rows. `-- --dry-run`
+  shows what would go. Files a demo user uploaded are queued for S3 deletion.
+- `npm run seed:demo:check` is read-only: demo row counts, every foreign key
+  in the database, and the app rules the schema cannot express.
+- With `NODE_ENV=production` all three write scripts also require
+  `DEMO_SEED_ALLOW_PRODUCTION=true`.
 
 `husky` runs lint on pre-commit and typecheck on pre-push; CI repeats both on every push.
 
