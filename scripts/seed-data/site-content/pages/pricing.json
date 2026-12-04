@@ -1,0 +1,173 @@
+{
+  "tr": {
+    "badge": "Fiyatlandırma",
+    "title": "Hayallerine Uygun Planı Seç",
+    "subtitle": "İhtiyaçlarına en uygun danışmanlık paketini seç, yurt dışı eğitim yolculuğuna güvenle başla.",
+    "footer": "Tüm paketlerde ilk görüşme ücretsizdir. Özel ihtiyaçların için bizimle iletişime geç.",
+    "basic": {
+      "name": "Başlangıç Paketi",
+      "price": "2.499 ₺",
+      "period": "tek seferlik",
+      "description": "Yurt dışı eğitim yolculuğuna ilk adımı atanlar için ideal",
+      "button": "Paketi İncele",
+      "features": [
+        "1 saat ücretsiz ön görüşme",
+        "Üniversite ve bölüm önerileri (3 ülke)",
+        "Başvuru takvimi hazırlama",
+        "Motivasyon mektubu şablonu",
+        "E-posta ile sınırsız destek (1 ay)"
+      ]
+    },
+    "standard": {
+      "name": "Profesyonel Paket",
+      "price": "4.999 ₺",
+      "period": "tek seferlik",
+      "description": "En çok tercih edilen, kapsamlı danışmanlık paketi",
+      "badge": "En Popüler",
+      "button": "Paketi Seç",
+      "features": [
+        "2 saat detaylı danışmanlık",
+        "Sınırsız üniversite ve ülke danışmanlığı",
+        "Motivasyon mektubu & CV düzenleme (2 revizyon)",
+        "Vize başvuru dosyası hazırlama",
+        "WhatsApp ile öncelikli destek (3 ay)",
+        "Burs ve finansman araştırması"
+      ]
+    },
+    "premium": {
+      "name": "VIP Paket",
+      "price": "9.999 ₺",
+      "period": "tek seferlik",
+      "description": "Her şey dahil, birebir özel danışmanlık deneyimi",
+      "badge": "Sınırlı Kontenjan",
+      "button": "VIP Teklif Al",
+      "features": [
+        "Sınırsız yüz yüze/online görüşme",
+        "Kişiye özel üniversite stratejisi",
+        "Motivasyon mektubu & CV sınırsız revizyon",
+        "Vize başvurusu ve mülakat simülasyonu",
+        "7/24 öncelikli WhatsApp destek hattı",
+        "Konaklama ve oryantasyon desteği",
+        "Vize reddinde ücretsiz yeniden başvuru"
+      ]
+    },
+    "seo": {
+      "title": "Fiyatlandırma — EduDanışman",
+      "description": "EduDanışman hizmet paketleri ve şeffaf fiyatlandırma bilgileri."
+    }
+  },
+  "en": {
+    "badge": "Pricing",
+    "title": "Choose the Plan That Fits Your Dreams",
+    "subtitle": "Select the most suitable consultancy package for your needs and start your international education journey with confidence.",
+    "footer": "First consultation is free for all packages. Contact us for your specific needs.",
+    "basic": {
+      "name": "Starter Package",
+      "price": "$249",
+      "period": "one-time",
+      "description": "Ideal for those taking their first step into international education",
+      "button": "Explore Package",
+      "features": [
+        "1 hour free initial consultation",
+        "University & program recommendations (3 countries)",
+        "Application timeline preparation",
+        "Motivation letter template",
+        "Unlimited email support (1 month)"
+      ]
+    },
+    "standard": {
+      "name": "Professional Package",
+      "price": "$499",
+      "period": "one-time",
+      "description": "Most popular, comprehensive consultancy package",
+      "badge": "Most Popular",
+      "button": "Select Package",
+      "features": [
+        "2 hours in-depth consultation",
+        "Unlimited university & country guidance",
+        "Motivation letter & CV editing (2 revisions)",
+        "Visa application file preparation",
+        "Priority WhatsApp support (3 months)",
+        "Scholarship & financial aid research"
+      ]
+    },
+    "premium": {
+      "name": "VIP Package",
+      "price": "$999",
+      "period": "one-time",
+      "description": "All-inclusive, personalized one-on-one consultancy experience",
+      "badge": "Limited Spots",
+      "button": "Request VIP Offer",
+      "features": [
+        "Unlimited face-to-face/online meetings",
+        "Custom university strategy",
+        "Unlimited motivation letter & CV revisions",
+        "Visa application & interview simulation",
+        "24/7 priority WhatsApp support line",
+        "Accommodation & orientation support",
+        "Free re-application after visa rejection"
+      ]
+    },
+    "seo": {
+      "title": "Pricing — EduDanışman",
+      "description": "EduDanışman service packages and transparent pricing information."
+    }
+  },
+  "de": {
+    "badge": "Preise",
+    "title": "Wählen Sie den Plan, der zu Ihren Träumen passt",
+    "subtitle": "Wählen Sie das am besten geeignete Beratungspaket für Ihre Bedürfnisse und beginnen Sie Ihre internationale Bildungsreise mit Zuversicht.",
+    "footer": "Die erste Beratung ist für alle Pakete kostenlos. Kontaktieren Sie uns für Ihre spezifischen Bedürfnisse.",
+    "basic": {
+      "name": "Starterpaket",
+      "price": "$249",
+      "period": "einmalig",
+      "description": "Ideal für diejenigen, die ihren ersten Schritt in die internationale Bildung machen",
+      "button": "Paket entdecken",
+      "features": [
+        "1 Stunde kostenlose Erstberatung",
+        "Universitäts- & Programmvorschläge (3 Länder)",
+        "Erstellung eines Bewerbungszeitplans",
+        "Motivationsschreiben Vorlage",
+        "Unbegrenzter E-Mail-Support (1 Monat)"
+      ]
+    },
+    "standard": {
+      "name": "Professionalpaket",
+      "price": "$499",
+      "period": "einmalig",
+      "description": "Beliebtestes, umfassendes Beratungspaket",
+      "badge": "Am beliebtesten",
+      "button": "Paket auswählen",
+      "features": [
+        "2 Stunden eingehende Beratung",
+        "Unbegrenzte Universitäts- & Länderberatung",
+        "Bearbeitung von Motivationsschreiben & Lebenslauf (2 Überarbeitungen)",
+        "Vorbereitung der Visumsantragsunterlagen",
+        "Prioritäts-WordPress-Support (3 Monate)",
+        "Stipendien- & Finanzhilferecherche"
+      ]
+    },
+    "premium": {
+      "name": "VIP Paket",
+      "price": "$999",
+      "period": "einmalig",
+      "description": "Allumfassendes, personalisiertes Einzelberatungserlebnis",
+      "badge": "Begrenzte Plätze",
+      "button": "VIP Angebot anfragen",
+      "features": [
+        "Unbegrenzte persönliche/Online-Treffen",
+        "Individuelle Universitätsstrategie",
+        "Unbegrenzte Überarbeitungen von Motivationsschreiben & Lebenslauf",
+        "Visumsantrag & Interviewsimulation",
+        "24/7 Prioritäts-WordPress-Support-Hotline",
+        "Unterstützung bei Unterkunft & Orientierung",
+        "Kostenlose erneute Bewerbung nach Visumsablehnung"
+      ]
+    },
+    "seo": {
+      "title": "Preise — EduDanışman",
+      "description": "EduDanışman Servicepakete und transparente Preisinformationen."
+    }
+  }
+}

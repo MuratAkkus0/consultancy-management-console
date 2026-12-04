@@ -1,0 +1,1059 @@
+{
+  "tr": {
+    "hero": {
+      "badge": "10 yıldır güvenilen danışmanlık",
+      "titleStart": "Hayallerindeki",
+      "titleHighlight": "Üniversiteye",
+      "titleEnd": "Giden Yolda Yanındayız",
+      "descriptionStart": "Yurt dışı eğitim danışmanlığı, vize desteği ve dil kurslarıyla geleceğini şekillendir.",
+      "descriptionEmphasis": "500+ öğrenci başarısı",
+      "descriptionEnd": "ile yanınızdayız.",
+      "stats": [
+        {
+          "label": "Öğrenci Yerleştirildi",
+          "target": 587
+        },
+        {
+          "label": "Anlaşmalı Üniversite",
+          "target": 52
+        },
+        {
+          "label": "Vize Başarı Oranı",
+          "target": 98
+        },
+        {
+          "label": "Müşteri Memnuniyeti",
+          "target": 4.9
+        }
+      ],
+      "ctaPrimary": "Ücretsiz Danışmanlık Al",
+      "ctaSecondary": "Başarı Hikayelerimiz",
+      "trustBadges": [
+        "Gizlilik Garantisi",
+        "7/24 Destek",
+        "Ücretsiz Ön Görüşme"
+      ],
+      "floatingCards": [
+        {
+          "label": "Oxford Üniversitesi",
+          "badge": "Kabul Aldı"
+        },
+        {
+          "label": "Vize Onaylandı",
+          "badge": "%98 Başarı"
+        },
+        {
+          "label": "IELTS Hazırlık",
+          "badge": "7.5 Ortalama"
+        }
+      ],
+      "imageAlt": "Yurt Dışı Eğitim",
+      "scrollLabel": "Keşfet",
+      "slides": [
+        {
+          "badge": "Almanya'da Eğitim Fırsatı",
+          "titleStart": "Hayalindeki",
+          "titleHighlight": "Kariyeri",
+          "titleEnd": "Almanya'da İnşa Et",
+          "descriptionStart": "Uzman danışmanlarımızla",
+          "descriptionEmphasis": "Almanya'da eğitim ve kariyer",
+          "descriptionEnd": "yolculuğunuzu planlayın.",
+          "ctaPrimary": "Ücretsiz Danışmanlık Al"
+        },
+        {
+          "badge": "Başvuru Rehberi",
+          "titleStart": "Almanya'da",
+          "titleHighlight": "Üniversite",
+          "titleEnd": "Eğitimine Hazır Mısınız?",
+          "descriptionStart": "Lisans, yüksek lisans veya doktora programları için",
+          "descriptionEmphasis": "adım adım başvuru rehberliği",
+          "descriptionEnd": "ile yanınızdayız.",
+          "ctaPrimary": "Hemen Başla"
+        }
+      ]
+    },
+    "services": {
+      "title": "Uzmanlık Alanlarımız",
+      "subtitle": "Size özel çözümlerle hedeflerinize ulaşmanız için buradayız",
+      "detailLinkLabel": "Detaylı Bilgi →",
+      "viewAllLabel": "Tüm Hizmetlerimiz",
+      "items": [
+        {
+          "icon": "fas fa-graduation-cap",
+          "title": "Bachelorstudium",
+          "desc": "Lisans programlarına başvuru, üniversite seçimi ve kabul süreci."
+        },
+        {
+          "icon": "fas fa-user-graduate",
+          "title": "Masterstudium",
+          "desc": "Yüksek lisans program seçimi, başvuru ve kabul takibi."
+        },
+        {
+          "icon": "fas fa-certificate",
+          "title": "Promotion",
+          "desc": "Doktora programları, tez konusu belirleme ve danışmanlık."
+        },
+        {
+          "icon": "fas fa-wrench",
+          "title": "Ausbildung",
+          "desc": "Mesleki eğitim programları ve staj imkanları."
+        },
+        {
+          "icon": "fas fa-briefcase",
+          "title": "Arbeitvisum & Karriere",
+          "desc": "Çalışma vizesi, iş başvurusu ve kariyer planlaması."
+        }
+      ]
+    },
+    "onlineCourses": {
+      "title": "Online Dil Kursları",
+      "subtitle": "İngilizce ve Almanca online kurslar — A1'den C1'e",
+      "detailBtnLabel": "Seviyeleri Gör",
+      "popup": {
+        "infoBtn": "Hemen Bilgi Al",
+        "infoPrefix": "📞 ",
+        "infoSuffix": " kursumuz hakkında detaylı bilgi almak için bize ulaşın: 0 555 123 45 67 veya info@egitimdanismanlik.com"
+      },
+      "items": [
+        {
+          "id": "english",
+          "icon": "fas fa-language",
+          "title": "İngilizce Online Kurs",
+          "desc": "A1'den C1'e tüm seviyeler"
+        },
+        {
+          "id": "german",
+          "icon": "fas fa-book-open",
+          "title": "Almanca Online Kurs",
+          "desc": "A1'den C1'e tüm seviyeler"
+        }
+      ],
+      "details": {
+        "english": {
+          "title": "İngilizce Online Kurs",
+          "iconClass": "fas fa-language",
+          "description": "Başlangıçtan ileri seviyeye kadar kapsamlı İngilizce kursları. Online programımız tüm CEFR seviyelerini deneyimli eğitmenler, interaktif materyaller ve esnek zamanlama ile sunar.",
+          "levels": [
+            {
+              "level": "A1",
+              "desc": "Başlangıç — temel ifadeler, tanışma ve günlük kullanım"
+            },
+            {
+              "level": "A2",
+              "desc": "Temel — basit sohbetler, alışveriş ve seyahat durumları"
+            },
+            {
+              "level": "B1",
+              "desc": "Orta — bağımsız iletişim, fikir beyanı ve deneyim paylaşımı"
+            },
+            {
+              "level": "B2",
+              "desc": "Orta-Üst — akıcı tartışmalar, münazara ve detaylı metinler"
+            },
+            {
+              "level": "C1",
+              "desc": "İleri — karmaşık akademik ve profesyonel dil kullanımı"
+            }
+          ]
+        },
+        "german": {
+          "title": "Almanca Online Kurs",
+          "iconClass": "fas fa-book-open",
+          "description": "Başlangıçtan ileri seviyeye kadar kapsamlı Almanca kursları. Online programımız tüm CEFR seviyelerini anadili Almanca olan eğitmenler ve kanıtlanmış yöntemlerle sunar.",
+          "levels": [
+            {
+              "level": "A1",
+              "desc": "Başlangıç — temel selamlaşma, alfabe ve basit ifadeler"
+            },
+            {
+              "level": "A2",
+              "desc": "Temel — günlük konuşmalar, sipariş verme ve yön tarifi"
+            },
+            {
+              "level": "B1",
+              "desc": "Orta — bağımsız anlatım, iş ve seyahat bağlamında iletişim"
+            },
+            {
+              "level": "B2",
+              "desc": "Orta-Üst — akıcı tartışmalar, haberler ve soyut konular"
+            },
+            {
+              "level": "C1",
+              "desc": "İleri — akademik metinler, sunumlar ve nüanslı iletişim"
+            }
+          ]
+        }
+      }
+    },
+    "accommodation": {
+      "title": "Unterkunft & Konaklama",
+      "subtitle": "Almanya'da öğrenci konaklama seçenekleri",
+      "detailBtnLabel": "Detaylı Bilgi",
+      "popup": {
+        "infoBtn": "Hemen Bilgi Al",
+        "infoPrefix": "📞 ",
+        "infoSuffix": " hakkında detaylı bilgi almak için bize ulaşın: 0 555 123 45 67 veya info@egitimdanismanlik.com"
+      },
+      "items": [
+        {
+          "id": "einzelzimmer",
+          "icon": "fas fa-door-open",
+          "title": "Einzelzimmer",
+          "desc": "Özel tek kişilik oda, maksimum konfor ve mahremiyet"
+        },
+        {
+          "id": "doppelzimmer",
+          "icon": "fas fa-users",
+          "title": "Doppelzimmer",
+          "desc": "Paylaşımlı çift kişilik oda — bütçe dostu seçenek"
+        },
+        {
+          "id": "wg",
+          "icon": "fas fa-house-chimney",
+          "title": "WG-Zimmer",
+          "desc": "Ortak yaşam alanlarına sahip paylaşımlı dairede oda"
+        },
+        {
+          "id": "wohnheim",
+          "icon": "fas fa-building",
+          "title": "Wohnheim",
+          "desc": "Uygun fiyatlı, her şey dahil öğrenci yurdu"
+        }
+      ],
+      "details": {
+        "einzelzimmer": {
+          "title": "Einzelzimmer",
+          "iconClass": "fas fa-door-open",
+          "description": "Tamamen size ait özel bir oda. Sessiz bir çalışma ortamı ve kişisel alan arayan öğrenciler için ideal.",
+          "features": [
+            "Kilitlenebilir kapılı özel oda",
+            "Mobilyalı: yatak, masa ve gardırop",
+            "Özel veya paylaşımlı mutfak/banyo seçenekleri",
+            "Isınma ve faturalar genellikle dahil",
+            "Esnek sözleşme süreleri"
+          ]
+        },
+        "doppelzimmer": {
+          "title": "Doppelzimmer",
+          "iconClass": "fas fa-users",
+          "description": "Bir diğer öğrenciyle paylaşılan çift kişilik oda. Bütçe dostu bir seçenek, arkadaş edinmek ve masrafları azaltmak için harika.",
+          "features": [
+            "Bir öğrenci ile paylaşımlı oda",
+            "Mobilyalı: yatak, masa ve dolap",
+            "Tek kişilik odalara göre daha düşük kira",
+            "Paylaşımlı mutfak ve banyo",
+            "İlk kez yurt dışına çıkanlar için ideal"
+          ]
+        },
+        "wg": {
+          "title": "WG-Zimmer",
+          "iconClass": "fas fa-house-chimney",
+          "description": "Paylaşımlı bir dairede (Wohngemeinschaft) kendinize ait oda. Mutfak, banyo ve oturma alanını ev arkadaşlarınızla paylaşırsınız.",
+          "features": [
+            "Paylaşımlı dairede özel oda",
+            "Paylaşımlı mutfak, banyo ve oturma odası",
+            "Tam mobilyalı seçenekler mevcut",
+            "Ev arkadaşlarıyla sosyal yaşam",
+            "Almanya'daki çoğu üniversite şehrinde yaygın"
+          ]
+        },
+        "wohnheim": {
+          "title": "Wohnheim",
+          "iconClass": "fas fa-building",
+          "description": "Studentenwerk (öğrenci birliği) tarafından yönetilen öğrenci yurtları. Kampüse yakın, uygun fiyatlı ve canlı bir öğrenci topluluğu.",
+          "features": [
+            "Uygun fiyatlı, her şey dahil kira",
+            "Üniversite kampüsüne yakın",
+            "Temel mobilyalarla donatılmış oda",
+            "Ortak alanlar, çamaşırhane ve çalışma odaları",
+            "Diğer uluslararası öğrencilerle kolay bağlantı"
+          ]
+        }
+      }
+    },
+    "statistics": {
+      "items": [
+        {
+          "label": "+ Öğrenci Yerleştirme",
+          "target": 587
+        },
+        {
+          "label": "+ Anlaşmalı Üniversite",
+          "target": 52
+        },
+        {
+          "label": "% Vize Başarı Oranı",
+          "target": 98
+        },
+        {
+          "label": "⭐ Müşteri Memnuniyeti",
+          "target": 4.9
+        }
+      ]
+    },
+    "comments": {
+      "title": "Öğrencilerimiz Ne Diyor?",
+      "items": [
+        {
+          "stars": "★★★★★",
+          "text": "Süreç boyunca harika destek aldım, hayalimdeki üniversiteye yerleştim.",
+          "author": "— Elif Y., İngiltere"
+        },
+        {
+          "stars": "★★★★★",
+          "text": "Vize aşamasında çok profesyonellerdi, asla yalnız hissetmedim.",
+          "author": "— Mehmet K., Almanya"
+        },
+        {
+          "stars": "★★★★★",
+          "text": "Danışmanlık sayesinde doğru bölümü seçtim, çok teşekkürler.",
+          "author": "— Zeynep A., Kanada"
+        },
+        {
+          "stars": "★★★★★",
+          "text": "Hızlı yönlendirme ve güven dolu bir ekip. Kesinlikle tavsiye ederim.",
+          "author": "— Burak S., Hollanda"
+        },
+        {
+          "stars": "★★★★★",
+          "text": "Dil kursu desteği sayesinde IELTS sınavından yüksek puan aldım.",
+          "author": "— Ayşe T., İngiltere"
+        },
+        {
+          "stars": "★★★★★",
+          "text": "Burs başvurusunda aldığım destekle tam burs kazandım, harika bir deneyimdi.",
+          "author": "— Can D., Amerika"
+        },
+        {
+          "stars": "★★★★★",
+          "text": "Vize reddi aldığımda bile pes etmediler, yeniden başvuru sürecinde yanımda oldular.",
+          "author": "— Selin M., Almanya"
+        },
+        {
+          "stars": "★★★★★",
+          "text": "Üniversite başvurusunda her adımı detaylıca anlattılar, çok yardımcı oldular.",
+          "author": "— Emre L., Kanada"
+        },
+        {
+          "stars": "★★★★★",
+          "text": "Profesyonel ve samimi bir ekip, her soruma hızlıca yanıt verdiler.",
+          "author": "— Derya P., Hollanda"
+        }
+      ]
+    },
+    "howToWork": {
+      "title": "Nasıl Çalışır?",
+      "subtitle": "4 basamakta geleceğine yön ver",
+      "steps": [
+        {
+          "title": "Ücretsiz Başvuru",
+          "desc": "Formu doldur, ön değerlendirme yapalım"
+        },
+        {
+          "title": "Değerlendirme",
+          "desc": "Akademik profil analizi"
+        },
+        {
+          "title": "Danışmanlık",
+          "desc": "Birebir yol haritası"
+        },
+        {
+          "title": "Kabul & Vize",
+          "desc": "Kayıt ve vize süreç yönetimi"
+        }
+      ]
+    },
+    "seo": {
+      "title": "EduDanışman — Yurt Dışı Eğitim Danışmanlığı",
+      "description": "Hayalindeki üniversiteye giden yolda yanındayız. Yurt dışı eğitim, vize ve dil kursu danışmanlığı."
+    }
+  },
+  "en": {
+    "hero": {
+      "badge": "10 years of trusted consultancy",
+      "titleStart": "We're with you on the road to",
+      "titleHighlight": "your dream",
+      "titleEnd": "university",
+      "descriptionStart": "Shape your future with study abroad consultancy, visa support, and language courses.",
+      "descriptionEmphasis": "500+ student success stories",
+      "descriptionEnd": "by your side.",
+      "stats": [
+        {
+          "label": "Students Placed",
+          "target": 587
+        },
+        {
+          "label": "Partner Universities",
+          "target": 52
+        },
+        {
+          "label": "Visa Success Rate",
+          "target": 98
+        },
+        {
+          "label": "Customer Satisfaction",
+          "target": 4.9
+        }
+      ],
+      "ctaPrimary": "Get Free Consultation",
+      "ctaSecondary": "Our Success Stories",
+      "trustBadges": [
+        "Privacy Guarantee",
+        "24/7 Support",
+        "Free Initial Meeting"
+      ],
+      "floatingCards": [
+        {
+          "label": "Oxford University",
+          "badge": "Accepted"
+        },
+        {
+          "label": "Visa Approved",
+          "badge": "98% Success"
+        },
+        {
+          "label": "IELTS Prep",
+          "badge": "7.5 Average"
+        }
+      ],
+      "imageAlt": "Study Abroad",
+      "scrollLabel": "Explore",
+      "slides": [
+        {
+          "badge": "Study in Germany",
+          "titleStart": "Build Your",
+          "titleHighlight": "Dream Career",
+          "titleEnd": "in Germany",
+          "descriptionStart": "Plan your",
+          "descriptionEmphasis": "education and career journey",
+          "descriptionEnd": "in Germany with our expert advisors.",
+          "ctaPrimary": "Get Free Consultation"
+        },
+        {
+          "badge": "Application Guide",
+          "titleStart": "Ready for",
+          "titleHighlight": "University",
+          "titleEnd": "Education in Germany?",
+          "descriptionStart": "We guide you step by step through",
+          "descriptionEmphasis": "bachelor's, master's, or PhD",
+          "descriptionEnd": "application processes.",
+          "ctaPrimary": "Start Now"
+        }
+      ]
+    },
+    "services": {
+      "title": "Our Expertise",
+      "subtitle": "We're here to help you reach your goals with tailored solutions",
+      "detailLinkLabel": "Learn More →",
+      "viewAllLabel": "All Services",
+      "items": [
+        {
+          "icon": "fas fa-graduation-cap",
+          "title": "Bachelorstudium",
+          "desc": "Bachelor's degree programs, university selection, and admission process."
+        },
+        {
+          "icon": "fas fa-user-graduate",
+          "title": "Masterstudium",
+          "desc": "Master's program selection, application, and admission tracking."
+        },
+        {
+          "icon": "fas fa-certificate",
+          "title": "Promotion",
+          "desc": "PhD programs, thesis topic selection, and supervision."
+        },
+        {
+          "icon": "fas fa-wrench",
+          "title": "Ausbildung",
+          "desc": "Vocational training programs and internship opportunities."
+        },
+        {
+          "icon": "fas fa-briefcase",
+          "title": "Arbeitvisum & Karriere",
+          "desc": "Work visa, job applications, and career planning."
+        }
+      ]
+    },
+    "onlineCourses": {
+      "title": "Online Language Courses",
+      "subtitle": "Learn English and German online — from A1 to C1",
+      "detailBtnLabel": "View Levels",
+      "popup": {
+        "infoBtn": "Get Info Now",
+        "infoPrefix": "📞 For details about our ",
+        "infoSuffix": " course, contact us: 0 555 123 45 67 or info@egitimdanismanlik.com"
+      },
+      "items": [
+        {
+          "id": "english",
+          "icon": "fas fa-language",
+          "title": "English Online Course",
+          "desc": "All levels from A1 to C1"
+        },
+        {
+          "id": "german",
+          "icon": "fas fa-book-open",
+          "title": "German Online Course",
+          "desc": "All levels from A1 to C1"
+        }
+      ],
+      "details": {
+        "english": {
+          "title": "English Online Course",
+          "iconClass": "fas fa-language",
+          "description": "Comprehensive English language courses from beginner to advanced. Our online program covers all CEFR levels with experienced instructors, interactive materials, and flexible scheduling.",
+          "levels": [
+            {
+              "level": "A1",
+              "desc": "Beginner — basic phrases, introductions, and everyday expressions"
+            },
+            {
+              "level": "A2",
+              "desc": "Elementary — simple conversations, shopping, and travel situations"
+            },
+            {
+              "level": "B1",
+              "desc": "Intermediate — independent communication, opinions, and experiences"
+            },
+            {
+              "level": "B2",
+              "desc": "Upper Intermediate — fluent discussions, debates, and detailed texts"
+            },
+            {
+              "level": "C1",
+              "desc": "Advanced — complex academic and professional language use"
+            }
+          ]
+        },
+        "german": {
+          "title": "German Online Course",
+          "iconClass": "fas fa-book-open",
+          "description": "Comprehensive German language courses from beginner to advanced. Our online program covers all CEFR levels with native-speaking instructors and proven learning methods.",
+          "levels": [
+            {
+              "level": "A1",
+              "desc": "Beginner — basic greetings, alphabet, and simple phrases"
+            },
+            {
+              "level": "A2",
+              "desc": "Elementary — everyday conversations, ordering, and directions"
+            },
+            {
+              "level": "B1",
+              "desc": "Intermediate — independent expression, work and travel contexts"
+            },
+            {
+              "level": "B2",
+              "desc": "Upper Intermediate — fluent discussions, news, and abstract topics"
+            },
+            {
+              "level": "C1",
+              "desc": "Advanced — academic articles, presentations, and nuanced communication"
+            }
+          ]
+        }
+      }
+    },
+    "accommodation": {
+      "title": "Unterkunft & Konaklama",
+      "subtitle": "Student accommodation options in Germany",
+      "detailBtnLabel": "View Details",
+      "popup": {
+        "infoBtn": "Get Info Now",
+        "infoPrefix": "📞 For details about ",
+        "infoSuffix": ", contact us: 0 555 123 45 67 or info@egitimdanismanlik.com"
+      },
+      "items": [
+        {
+          "id": "einzelzimmer",
+          "icon": "fas fa-door-open",
+          "title": "Einzelzimmer",
+          "desc": "Private single room for maximum comfort and privacy"
+        },
+        {
+          "id": "doppelzimmer",
+          "icon": "fas fa-users",
+          "title": "Doppelzimmer",
+          "desc": "Shared double room — ideal for students on a budget"
+        },
+        {
+          "id": "wg",
+          "icon": "fas fa-house-chimney",
+          "title": "WG-Zimmer",
+          "desc": "Room in a shared flat with common living areas"
+        },
+        {
+          "id": "wohnheim",
+          "icon": "fas fa-building",
+          "title": "Wohnheim",
+          "desc": "Student dormitory with affordable all-inclusive living"
+        }
+      ],
+      "details": {
+        "einzelzimmer": {
+          "title": "Einzelzimmer",
+          "iconClass": "fas fa-door-open",
+          "description": "A private single room offering complete privacy and independence. Ideal for students who prefer a quiet study environment and personal space.",
+          "features": [
+            "Private room with lockable door",
+            "Furnished with bed, desk, and wardrobe",
+            "Shared or private kitchen and bathroom options",
+            "Heating and utilities usually included",
+            "Flexible contract durations available"
+          ]
+        },
+        "doppelzimmer": {
+          "title": "Doppelzimmer",
+          "iconClass": "fas fa-users",
+          "description": "A shared double room — a budget-friendly option where you share the room with another student. Great for making friends and reducing costs.",
+          "features": [
+            "Shared room with one other student",
+            "Furnished with beds, desks, and storage",
+            "Lower rent compared to single rooms",
+            "Shared kitchen and bathroom facilities",
+            "Ideal for first-time international students"
+          ]
+        },
+        "wg": {
+          "title": "WG-Zimmer",
+          "iconClass": "fas fa-house-chimney",
+          "description": "A room in a shared flat (Wohngemeinschaft). You have your own private room but share kitchen, bathroom, and living areas with flatmates.",
+          "features": [
+            "Private room in a shared apartment",
+            "Shared kitchen, bathroom, and living room",
+            "Fully furnished options available",
+            "Social living environment with flatmates",
+            "Common in most German university cities"
+          ]
+        },
+        "wohnheim": {
+          "title": "Wohnheim",
+          "iconClass": "fas fa-building",
+          "description": "Student dormitories managed by student unions (Studentenwerk). Affordable all-inclusive living close to campus with a vibrant student community.",
+          "features": [
+            "Affordable all-inclusive rent",
+            "Close to university campus",
+            "Furnished room with basic amenities",
+            "Common areas, laundry, and study rooms",
+            "Easy to connect with other international students"
+          ]
+        }
+      }
+    },
+    "statistics": {
+      "items": [
+        {
+          "label": "+ Students Placed",
+          "target": 587
+        },
+        {
+          "label": "+ Partner Universities",
+          "target": 52
+        },
+        {
+          "label": "% Visa Success Rate",
+          "target": 98
+        },
+        {
+          "label": "⭐ Customer Satisfaction",
+          "target": 4.9
+        }
+      ]
+    },
+    "comments": {
+      "title": "What Our Students Say",
+      "items": [
+        {
+          "stars": "★★★★★",
+          "text": "I received great support throughout the process — got into my dream university.",
+          "author": "— Elif Y., United Kingdom"
+        },
+        {
+          "stars": "★★★★★",
+          "text": "They were very professional during the visa stage; I never felt alone.",
+          "author": "— Mehmet K., Germany"
+        },
+        {
+          "stars": "★★★★★",
+          "text": "Thanks to their guidance, I chose the right major. Many thanks!",
+          "author": "— Zeynep A., Canada"
+        },
+        {
+          "stars": "★★★★★",
+          "text": "Quick guidance and a trustworthy team. Highly recommended.",
+          "author": "— Burak S., Netherlands"
+        }
+      ]
+    },
+    "howToWork": {
+      "title": "How It Works",
+      "subtitle": "Shape your future in 4 steps",
+      "steps": [
+        {
+          "title": "Free Application",
+          "desc": "Fill the form, we'll do a pre-assessment"
+        },
+        {
+          "title": "Evaluation",
+          "desc": "Academic profile analysis"
+        },
+        {
+          "title": "Consultancy",
+          "desc": "One-on-one roadmap"
+        },
+        {
+          "title": "Admission & Visa",
+          "desc": "Enrollment and visa process management"
+        }
+      ]
+    },
+    "seo": {
+      "title": "EduDanışman — Study Abroad Consultancy",
+      "description": "We walk with you to your dream university. Study abroad, visa, and language course consultancy."
+    }
+  },
+  "de": {
+    "hero": {
+      "badge": "10 Jahre vertrauenswürdige Beratung",
+      "titleStart": "Wir begleiten Sie auf dem Weg zu Ihrer",
+      "titleHighlight": "Traum",
+      "titleEnd": "universität",
+      "descriptionStart": "Gestalten Sie Ihre Zukunft mit Studienberatung im Ausland, Visumunterstützung und Sprachkursen.",
+      "descriptionEmphasis": "500+ studentische Erfolgsgeschichten",
+      "descriptionEnd": "an Ihrer Seite.",
+      "stats": [
+        {
+          "label": "Vermittelte Studenten",
+          "target": 587
+        },
+        {
+          "label": "Partneruniversitäten",
+          "target": 52
+        },
+        {
+          "label": "Visumserfolgsrate",
+          "target": 98
+        },
+        {
+          "label": "Kundenzufriedenheit",
+          "target": 4.9
+        }
+      ],
+      "ctaPrimary": "Kostenlose Beratung erhalten",
+      "ctaSecondary": "Unsere Erfolgsgeschichten",
+      "trustBadges": [
+        "Datenschutzgarantie",
+        "24/7 Support",
+        "Kostenloses Erstgespräch"
+      ],
+      "floatingCards": [
+        {
+          "label": "Oxford Universität",
+          "badge": "Angenommen"
+        },
+        {
+          "label": "Visum genehmigt",
+          "badge": "98% Erfolg"
+        },
+        {
+          "label": "IELTS Vorbereitung",
+          "badge": "7.5 Durchschnitt"
+        }
+      ],
+      "imageAlt": "Studium im Ausland",
+      "scrollLabel": "Entdecken",
+      "slides": [
+        {
+          "badge": "Bildung in Deutschland",
+          "titleStart": "Bauen Sie Ihre",
+          "titleHighlight": "Traumkarriere",
+          "titleEnd": "in Deutschland auf",
+          "descriptionStart": "Planen Sie Ihre",
+          "descriptionEmphasis": "Bildungs- und Karrierereise",
+          "descriptionEnd": "mit unseren Expertenberatern.",
+          "ctaPrimary": "Kostenlose Beratung"
+        },
+        {
+          "badge": "Bewerbungsleitfaden",
+          "titleStart": "Bereit für",
+          "titleHighlight": "Universität",
+          "titleEnd": "in Deutschland?",
+          "descriptionStart": "Wir begleiten Sie Schritt für Schritt bei",
+          "descriptionEmphasis": "Bachelor-, Master- oder Promotions",
+          "descriptionEnd": "Bewerbungsprozessen.",
+          "ctaPrimary": "Jetzt starten"
+        }
+      ]
+    },
+    "services": {
+      "title": "Unsere Expertise",
+      "subtitle": "Wir helfen Ihnen mit maßgeschneiderten Lösungen, Ihre Ziele zu erreichen",
+      "detailLinkLabel": "Mehr erfahren →",
+      "viewAllLabel": "Alle Leistungen",
+      "items": [
+        {
+          "icon": "fas fa-graduation-cap",
+          "title": "Bachelorstudium",
+          "desc": "Bachelorstudiengänge, Hochschulauswahl und Zulassungsverfahren."
+        },
+        {
+          "icon": "fas fa-user-graduate",
+          "title": "Masterstudium",
+          "desc": "Masterstudiengangauswahl, Bewerbung und Zulassungsverfolgung."
+        },
+        {
+          "icon": "fas fa-certificate",
+          "title": "Promotion",
+          "desc": "Promotionsprogramme, Themenauswahl und Betreuung."
+        },
+        {
+          "icon": "fas fa-wrench",
+          "title": "Ausbildung",
+          "desc": "Berufsausbildungsprogramme und Praktikumsmöglichkeiten."
+        },
+        {
+          "icon": "fas fa-briefcase",
+          "title": "Arbeitvisum & Karriere",
+          "desc": "Arbeitsvisum, Bewerbungen und Karriereplanung."
+        }
+      ]
+    },
+    "onlineCourses": {
+      "title": "Online Sprachkurse",
+      "subtitle": "Englisch und Deutsch online lernen — von A1 bis C1",
+      "detailBtnLabel": "Niveaus anzeigen",
+      "popup": {
+        "infoBtn": "Jetzt informieren",
+        "infoPrefix": "📞 Für Details zu unserem ",
+        "infoSuffix": " Kurs kontaktieren Sie uns bitte: 0 555 123 45 67 oder info@egitimdanismanlik.com"
+      },
+      "items": [
+        {
+          "id": "english",
+          "icon": "fas fa-language",
+          "title": "Englisch Online-Kurs",
+          "desc": "Alle Niveaus von A1 bis C1"
+        },
+        {
+          "id": "german",
+          "icon": "fas fa-book-open",
+          "title": "Deutsch Online-Kurs",
+          "desc": "Alle Niveaus von A1 bis C1"
+        }
+      ],
+      "details": {
+        "english": {
+          "title": "Englisch Online-Kurs",
+          "iconClass": "fas fa-language",
+          "description": "Umfassende Englisch-Sprachkurse vom Anfänger bis zum Fortgeschrittenen. Unser Online-Programm deckt alle CEFR-Niveaus mit erfahrenen Lehrkräften, interaktiven Materialien und flexibler Zeitplanung ab.",
+          "levels": [
+            {
+              "level": "A1",
+              "desc": "Anfänger — Grundlegende Ausdrücke, Vorstellungen und Alltagssprache"
+            },
+            {
+              "level": "A2",
+              "desc": "Grundkenntnisse — Einfache Gespräche, Einkaufen und Reisesituationen"
+            },
+            {
+              "level": "B1",
+              "desc": "Fortgeschritten — Selbstständige Kommunikation, Meinungen und Erfahrungen"
+            },
+            {
+              "level": "B2",
+              "desc": "Selbstständig — Fließende Diskussionen, Debatten und detailierte Texte"
+            },
+            {
+              "level": "C1",
+              "desc": "Kompetent — Komplexe akademische und berufliche Sprachverwendung"
+            }
+          ]
+        },
+        "german": {
+          "title": "Deutsch Online-Kurs",
+          "iconClass": "fas fa-book-open",
+          "description": "Umfassende Deutsch-Sprachkurse vom Anfänger bis zum Fortgeschrittenen. Unser Online-Programm deckt alle CEFR-Niveaus mit muttersprachlichen Lehrkräften und bewährten Lernmethoden ab.",
+          "levels": [
+            {
+              "level": "A1",
+              "desc": "Anfänger — Grundlegende Begrüßungen, Alphabet und einfache Sätze"
+            },
+            {
+              "level": "A2",
+              "desc": "Grundkenntnisse — Alltagsgespräche, Bestellungen und Wegbeschreibungen"
+            },
+            {
+              "level": "B1",
+              "desc": "Fortgeschritten — Selbstständiger Ausdruck, Arbeit und Reisekontexte"
+            },
+            {
+              "level": "B2",
+              "desc": "Selbstständig — Fließende Diskussionen, Nachrichten und abstrakte Themen"
+            },
+            {
+              "level": "C1",
+              "desc": "Kompetent — Akademische Texte, Präsentationen und nuancierte Kommunikation"
+            }
+          ]
+        }
+      }
+    },
+    "accommodation": {
+      "title": "Unterkunft & Konaklama",
+      "subtitle": "Studentenunterkünfte in Deutschland",
+      "detailBtnLabel": "Details anzeigen",
+      "popup": {
+        "infoBtn": "Jetzt informieren",
+        "infoPrefix": "📞 Für Details zu ",
+        "infoSuffix": " kontaktieren Sie uns bitte: 0 555 123 45 67 oder info@egitimdanismanlik.com"
+      },
+      "items": [
+        {
+          "id": "einzelzimmer",
+          "icon": "fas fa-door-open",
+          "title": "Einzelzimmer",
+          "desc": "Privates Einzelzimmer für maximalen Komfort und Privatsphäre"
+        },
+        {
+          "id": "doppelzimmer",
+          "icon": "fas fa-users",
+          "title": "Doppelzimmer",
+          "desc": "Geteiltes Doppelzimmer — ideal für preisbewusste Studierende"
+        },
+        {
+          "id": "wg",
+          "icon": "fas fa-house-chimney",
+          "title": "WG-Zimmer",
+          "desc": "Zimmer in einer Wohngemeinschaft mit gemeinsamen Wohnbereichen"
+        },
+        {
+          "id": "wohnheim",
+          "icon": "fas fa-building",
+          "title": "Wohnheim",
+          "desc": "Studentenwohnheim mit günstigem All-Inclusive-Wohnen"
+        }
+      ],
+      "details": {
+        "einzelzimmer": {
+          "title": "Einzelzimmer",
+          "iconClass": "fas fa-door-open",
+          "description": "Ein privates Einzelzimmer mit vollständiger Privatsphäre und Unabhängigkeit. Ideal für Studierende, die eine ruhige Lernumgebung und persönlichen Raum bevorzugen.",
+          "features": [
+            "Privatzimmer mit abschließbarer Tür",
+            "Möbliert mit Bett, Schreibtisch und Kleiderschrank",
+            "Optionen für eigene oder gemeinsame Küche/Bad",
+            "Heizung und Nebenkosten meist inklusive",
+            "Flexible Vertragslaufzeiten verfügbar"
+          ]
+        },
+        "doppelzimmer": {
+          "title": "Doppelzimmer",
+          "iconClass": "fas fa-users",
+          "description": "Ein geteiltes Doppelzimmer – eine preisgünstige Option mit einem anderen Studierenden. Ideal, um Freunde zu finden und Kosten zu senken.",
+          "features": [
+            "Geteiltes Zimmer mit einem weiteren Studierenden",
+            "Möbliert mit Betten, Schreibtischen und Stauraum",
+            "Niedrigere Miete im Vergleich zu Einzelzimmern",
+            "Gemeinsame Küche und Badezimmer",
+            "Ideal für internationale Studierende im ersten Semester"
+          ]
+        },
+        "wg": {
+          "title": "WG-Zimmer",
+          "iconClass": "fas fa-house-chimney",
+          "description": "Ein Zimmer in einer Wohngemeinschaft. Sie haben Ihr eigenes Privatzimmer, teilen sich aber Küche, Bad und Wohnzimmer mit Mitbewohnern.",
+          "features": [
+            "Privatzimmer in einer Wohngemeinschaft",
+            "Gemeinsame Küche, Bad und Wohnzimmer",
+            "Voll möblierte Optionen verfügbar",
+            "Soziales Wohnumfeld mit Mitbewohnern",
+            "In den meisten deutschen Universitätsstädten üblich"
+          ]
+        },
+        "wohnheim": {
+          "title": "Wohnheim",
+          "iconClass": "fas fa-building",
+          "description": "Studentenwohnheime, die von den Studentenwerken verwaltet werden. Günstiges All-Inclusive-Wohnen in der Nähe des Campus mit einer lebendigen Studentengemeinschaft.",
+          "features": [
+            "Günstige All-Inclusive-Miete",
+            "Nähe zum Universitätscampus",
+            "Möbliertes Zimmer mit Grundausstattung",
+            "Gemeinschaftsräume, Wäscherei und Lernräume",
+            "Einfacher Kontakt zu anderen internationalen Studierenden"
+          ]
+        }
+      }
+    },
+    "statistics": {
+      "items": [
+        {
+          "label": "+ Vermittelte Studenten",
+          "target": 587
+        },
+        {
+          "label": "+ Partneruniversitäten",
+          "target": 52
+        },
+        {
+          "label": "% Visumserfolgsrate",
+          "target": 98
+        },
+        {
+          "label": "⭐ Kundenzufriedenheit",
+          "target": 4.9
+        }
+      ]
+    },
+    "comments": {
+      "title": "Was unsere Studenten sagen",
+      "items": [
+        {
+          "stars": "★★★★★",
+          "text": "Ich erhielt großartige Unterstützung während des gesamten Prozesses – wurde an meiner Traumuniversität angenommen.",
+          "author": "— Elif Y., Vereinigtes Königreich"
+        },
+        {
+          "stars": "★★★★★",
+          "text": "Sie waren sehr professionell während der Visumsphase; ich fühlte mich nie allein.",
+          "author": "— Mehmet K., Deutschland"
+        },
+        {
+          "stars": "★★★★★",
+          "text": "Dank ihrer Anleitung wählte ich das richtige Hauptfach. Vielen Dank!",
+          "author": "— Zeynep A., Kanada"
+        },
+        {
+          "stars": "★★★★★",
+          "text": "Schnelle Beratung und ein vertrauenswürdiges Team. Sehr empfehlenswert.",
+          "author": "— Burak S., Niederlande"
+        }
+      ]
+    },
+    "howToWork": {
+      "title": "So funktioniert es",
+      "subtitle": "Gestalten Sie Ihre Zukunft in 4 Schritten",
+      "steps": [
+        {
+          "title": "Kostenlose Bewerbung",
+          "desc": "Füllen Sie das Formular aus, wir führen eine Vorprüfung durch"
+        },
+        {
+          "title": "Auswertung",
+          "desc": "Analyse des akademischen Profils"
+        },
+        {
+          "title": "Beratung",
+          "desc": "Individueller Fahrplan"
+        },
+        {
+          "title": "Zulassung & Visum",
+          "desc": "Management des Einschreibungs- und Visumsprozesses"
+        }
+      ]
+    },
+    "seo": {
+      "title": "EduDanışman — Studienberatung im Ausland",
+      "description": "Wir begleiten Sie zu Ihrer Traumuniversität. Beratung für Studium im Ausland, Visum und Sprachkurse."
+    }
+  }
+}

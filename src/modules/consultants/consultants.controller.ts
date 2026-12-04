@@ -87,6 +87,21 @@ export const consultantsController = {
       next(error);
     }
   },
+  setContentPermission: async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ) => {
+    try {
+      const { id } = req.params as unknown as UuidParam;
+      const { canManageContent } = req.body as { canManageContent: boolean };
+      res.json(
+        await consultantsService.setContentPermission(id, canManageContent),
+      );
+    } catch (error) {
+      next(error);
+    }
+  },
   activateById: async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { id } = req.params as unknown as UuidParam;

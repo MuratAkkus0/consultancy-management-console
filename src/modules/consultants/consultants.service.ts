@@ -164,6 +164,24 @@ export const consultantsService = {
 
     return inactivatedUser;
   },
+  setContentPermission: async (id: string, canManageContent: boolean) => {
+    const [profile] = await db
+      .update(consultantProfilesTable)
+      .set({ canManageContent })
+      .where(
+        and(
+          eq(consultantProfilesTable.userId, id),
+          isNull(consultantProfilesTable.deletedAt),
+        ),
+      )
+      .returning();
+
+    if (!profile) {
+      throw createHttpError(404, "User not found.");
+    }
+
+    return profile;
+  },
   activateById: async (id: string) => {
     const user = await db.query.users.findFirst({
       where: (table, { eq, and }) =>

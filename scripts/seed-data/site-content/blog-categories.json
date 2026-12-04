@@ -1,0 +1,34 @@
+[
+  {
+    "slug": "egitim",
+    "name": {
+      "tr": "Eğitim",
+      "en": "Education",
+      "de": "Bildung"
+    }
+  },
+  {
+    "slug": "vize",
+    "name": {
+      "tr": "Vize",
+      "en": "Visa",
+      "de": "Visum"
+    }
+  },
+  {
+    "slug": "burs",
+    "name": {
+      "tr": "Burs & Başvuru",
+      "en": "Scholarship & Applications",
+      "de": "Stipendium & Bewerbungen"
+    }
+  },
+  {
+    "slug": "dil",
+    "name": {
+      "tr": "Dil Kursu",
+      "en": "Language Course",
+      "de": "Sprachkurs"
+    }
+  }
+]

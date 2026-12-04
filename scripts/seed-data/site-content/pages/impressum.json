@@ -1,0 +1,41 @@
+{
+  "tr": {
+    "header": {
+      "badge": "Legal Notice",
+      "title": "Legal Notice",
+      "subtitle": "Information according to § 5 DDG"
+    },
+    "sections": [
+      {
+        "title": "Kuruma özel metin",
+        "content": "Bu sayfanın içeriği kurulum sırasında kurum tarafından sağlanır."
+      }
+    ]
+  },
+  "en": {
+    "header": {
+      "badge": "Impressum",
+      "title": "Impressum",
+      "subtitle": "Angaben gemäß § 5 DDG"
+    },
+    "sections": [
+      {
+        "title": "Organisation-specific text",
+        "content": "The content of this page is supplied by the organisation during setup."
+      }
+    ]
+  },
+  "de": {
+    "header": {
+      "badge": "Impressum",
+      "title": "Impressum",
+      "subtitle": "Angaben gemäß § 5 DDG"
+    },
+    "sections": [
+      {
+        "title": "Organisationsspezifischer Text",
+        "content": "Der Inhalt dieser Seite wird bei der Einrichtung von der Organisation bereitgestellt."
+      }
+    ]
+  }
+}

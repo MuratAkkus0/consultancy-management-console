@@ -1,0 +1,41 @@
+{
+  "tr": {
+    "header": {
+      "badge": "Datenschutz",
+      "title": "Datenschutzerklärung",
+      "subtitle": "Informationen zum Schutz Ihrer personenbezogenen Daten"
+    },
+    "sections": [
+      {
+        "title": "Kuruma özel metin",
+        "content": "Bu sayfanın içeriği kurulum sırasında kurum tarafından sağlanır."
+      }
+    ]
+  },
+  "en": {
+    "header": {
+      "badge": "Datenschutz",
+      "title": "Datenschutzerklärung",
+      "subtitle": "Informationen zum Schutz Ihrer personenbezogenen Daten"
+    },
+    "sections": [
+      {
+        "title": "Organisation-specific text",
+        "content": "The content of this page is supplied by the organisation during setup."
+      }
+    ]
+  },
+  "de": {
+    "header": {
+      "badge": "Datenschutz",
+      "title": "Datenschutzerklärung",
+      "subtitle": "Informationen zum Schutz Ihrer personenbezogenen Daten"
+    },
+    "sections": [
+      {
+        "title": "Organisationsspezifischer Text",
+        "content": "Der Inhalt dieser Seite wird bei der Einrichtung von der Organisation bereitgestellt."
+      }
+    ]
+  }
+}

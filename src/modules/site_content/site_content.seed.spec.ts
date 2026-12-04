@@ -1,0 +1,115 @@
+// Seed logic (AKK-322): the shipped fixtures are valid and complete, rows are
+// inserted as published with ON CONFLICT DO NOTHING (an admin's edits are
+// never overwritten), and a broken fixture aborts before any write.
+import { readdirSync, readFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../db/db.js", async () =>
+  (await import("../../test/fake-db.js")).fakeDbModule(),
+);
+
+import { fakeDb } from "../../test/fake-db.js";
+import { parseFixtures, seedSiteContent } from "./site_content.seed.js";
+import { SITE_PAGE_KEYS } from "./site_content.constants.js";
+
+const DATA_DIR = join(process.cwd(), "scripts", "seed-data", "site-content");
+const readJson = (path: string): unknown => JSON.parse(readFileSync(path, "utf8"));
+
+const loadFixtures = () => ({
+  pages: Object.fromEntries(
+    readdirSync(join(DATA_DIR, "pages")).map((file) => [
+      basename(file, ".json"),
+      readJson(join(DATA_DIR, "pages", file)),
+    ]),
+  ),
+  categories: readJson(join(DATA_DIR, "blog-categories.json")),
+});
+
+beforeEach(() => fakeDb.reset());
+
+describe("shipped fixtures", () => {
+  it("cover every page key in all three locales", () => {
+    const { pages, categories } = parseFixtures(loadFixtures());
+    expect(pages).toHaveLength(SITE_PAGE_KEYS.length * 3);
+    for (const key of SITE_PAGE_KEYS) {
+      expect(pages.filter((p) => p.pageKey === key).map((p) => p.locale).sort()).toEqual([
+        "de",
+        "en",
+        "tr",
+      ]);
+    }
+    expect(categories.map((c) => c.slug).sort()).toEqual(["burs", "dil", "egitim", "vize"]);
+  });
+
+  it("contain no CMS-era leftovers (Strapi, placeholder images, mock posts)", () => {
+    const raw = JSON.stringify(loadFixtures());
+    expect(raw).not.toMatch(/strapi/i);
+    expect(raw).not.toMatch(/picsum/);
+    const blogPage = (loadFixtures().pages["blog-page"] as Record<string, { page: object }>).tr!;
+    expect(blogPage.page).not.toHaveProperty("posts");
+  });
+});
+
+describe("seedSiteContent", () => {
+  it("inserts pages as published and categories, skipping existing rows", async () => {
+    fakeDb.on(/^insert into "site_pages"/, [{ id: "a" }, { id: "b" }]);
+    fakeDb.on(/^insert into "blog_categories"/, []);
+
+    const result = await seedSiteContent(loadFixtures());
+
+    const [pages, categories] = fakeDb.writes;
+    expect(pages!.sql).toMatch(/on conflict \("page_key","locale"\) do nothing/);
+    expect(pages!.sql).not.toMatch(/do update/);
+    expect(pages!.params.filter((p) => p === "published")).toHaveLength(
+      SITE_PAGE_KEYS.length * 3,
+    );
+    expect(pages!.params).not.toContain("draft");
+    expect(categories!.sql).toMatch(/on conflict \("slug"\) do nothing/);
+
+    expect(result).toEqual({
+      pagesInserted: 2,
+      pagesSkipped: SITE_PAGE_KEYS.length * 3 - 2,
+      categoriesInserted: 0,
+      categoriesSkipped: 4,
+    });
+  });
+
+  it("a re-run against a seeded database writes nothing new", async () => {
+    // Every row conflicts: DO NOTHING returns no ids.
+    const result = await seedSiteContent(loadFixtures());
+    expect(result.pagesInserted).toBe(0);
+    expect(result.categoriesInserted).toBe(0);
+    for (const write of fakeDb.writes) {
+      expect(write.sql).toMatch(/do nothing/);
+    }
+  });
+
+  it("refuses an unknown page key before writing anything", async () => {
+    await expect(
+      seedSiteContent({ pages: { landing: { tr: {} } }, categories: [] }),
+    ).rejects.toThrow();
+    expect(fakeDb.writes).toHaveLength(0);
+  });
+
+  it("refuses an invalid category slug before writing anything", async () => {
+    await expect(
+      seedSiteContent({
+        pages: { home: { tr: { hero: {} } } },
+        categories: [{ slug: "Bad Slug", name: { tr: "x" } }],
+      }),
+    ).rejects.toThrow();
+    expect(fakeDb.writes).toHaveLength(0);
+  });
+
+  it("skips empty sets", async () => {
+    const result = await seedSiteContent({ pages: {}, categories: [] });
+    expect(result).toEqual({
+      pagesInserted: 0,
+      pagesSkipped: 0,
+      categoriesInserted: 0,
+      categoriesSkipped: 0,
+    });
+    expect(fakeDb.writes).toHaveLength(0);
+  });
+});

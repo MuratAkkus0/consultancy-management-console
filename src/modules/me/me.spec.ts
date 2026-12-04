@@ -167,7 +167,11 @@ describe("GET /api/v1/me", () => {
       const res = await request(server).get(`${BASE}?id=${ids.otherStudent}`);
 
       expect(res.status).toBe(200);
-      expect(res.body).toEqual(profile);
+      // canManageContent (AKK-322): admin yes; here no consultant profile.
+      expect(res.body).toEqual({
+        ...profile,
+        canManageContent: role === "admin",
+      });
       const [q] = fakeDb.queries;
       expect(q!.sql).toMatch(/from "users"/);
       expect(q!.params).toEqual(expect.arrayContaining([me.id, "active"]));
