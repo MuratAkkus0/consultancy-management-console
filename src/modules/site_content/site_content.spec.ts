@@ -2,6 +2,8 @@
 // permission endpoint, public endpoints hiding drafts, slug conflicts, image
 // uploads and the media redirect. The database is the SQL-recording fake
 // (src/test/fake-db.ts); S3 is mocked.
+import { request as httpRequest } from "node:http";
+import type { AddressInfo } from "node:net";
 import request from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -414,18 +416,54 @@ describe("management: blog posts", () => {
     expect(res.status).toBe(201);
   });
 
-  it("authenticates before parsing the larger body (no 1 MB parse for callers without access)", async () => {
-    const huge = { locale: "tr", title: "T", slug: "huge", bodyMarkdown: "x".repeat(1_100_000) };
-    for (const [caller, status] of [
-      ["anonymous", 401],
-      ["student", 403],
-      ["consultant-without-permission", 403],
-    ] as const) {
+  // Announces a body over 1 MB but never sends it. Once a JSON parser runs it
+  // waits for that body (body-parser drains the stream even to answer 413),
+  // so no response arrives. A request refused before the parser is answered
+  // at once. Not writing the body also avoids the ECONNRESET race a real
+  // upload has when the server answers early.
+  const READING_BODY = "server is reading the body";
+  const statusWithoutSendingBody = (method: string, path: string) =>
+    new Promise<number | typeof READING_BODY>((resolve, reject) => {
+      const { port } = server.address() as AddressInfo;
+      const req = httpRequest({
+        port,
+        method,
+        path,
+        headers: { "content-type": "application/json", "content-length": "1100000" },
+      });
+      const timer = setTimeout(() => {
+        req.destroy();
+        resolve(READING_BODY);
+      }, 1000);
+      req.on("response", (res) => {
+        clearTimeout(timer);
+        res.resume();
+        req.destroy();
+        resolve(res.statusCode ?? 0);
+      });
+      req.on("error", (err: NodeJS.ErrnoException) => {
+        if (err.code !== "ECONNRESET") reject(err);
+      });
+      req.flushHeaders();
+    });
+
+  it.each([
+    ["anonymous", 401],
+    ["student", 403],
+    ["consultant-without-permission", 403],
+  ] as const)(
+    "%s: refused before the 1 MB body is parsed (POST and PUT)",
+    async (caller, status) => {
       actAs(caller);
-      const res = await request(server).post(`${MGMT}/blog/posts`).send(huge);
-      expect(res.status, caller).toBe(status);
-    }
-    expect(fakeDb.writes).toHaveLength(0);
+      expect(await statusWithoutSendingBody("POST", `${MGMT}/blog/posts`)).toBe(status);
+      expect(await statusWithoutSendingBody("PUT", `${MGMT}/pages/home/tr`)).toBe(status);
+      expect(fakeDb.writes).toHaveLength(0);
+    },
+  );
+
+  it("admin: the body is parsed once the access checks pass", async () => {
+    actAs("admin");
+    expect(await statusWithoutSendingBody("POST", `${MGMT}/blog/posts`)).toBe(READING_BODY);
   });
 
   it("other routes keep the 100kb default JSON limit", async () => {
