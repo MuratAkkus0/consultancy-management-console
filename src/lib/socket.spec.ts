@@ -10,6 +10,7 @@ const loadSocket = async () => {
     adapter: vi.fn(),
     use: vi.fn(),
     on: vi.fn(),
+    close: vi.fn(() => Promise.resolve()),
   };
   const Server = vi.fn(function () {
     return io;
@@ -18,6 +19,10 @@ const loadSocket = async () => {
   const makeRedis = () => ({
     on: vi.fn(),
     connect: vi.fn(() => Promise.resolve()),
+    isOpen: true,
+    isReady: true,
+    close: vi.fn(() => Promise.resolve()),
+    destroy: vi.fn(),
   });
   const pub = { ...makeRedis(), duplicate: vi.fn() };
   const sub = makeRedis();
@@ -28,7 +33,7 @@ const loadSocket = async () => {
   const createAdapter = vi.fn(() => adapter);
   const socketRequireAuth = vi.fn(() => Promise.resolve());
   const registerConversationsSocket = vi.fn();
-  const log = { error: vi.fn() };
+  const log = { error: vi.fn(), warn: vi.fn() };
 
   vi.doMock("socket.io", () => ({ Server }));
   vi.doMock("redis", () => ({ createClient }));
@@ -157,5 +162,77 @@ describe("initSocket", () => {
 
     expect(socket.join).toHaveBeenCalledWith("user:u-42");
     expect(ctx.registerConversationsSocket).toHaveBeenCalledWith(socket);
+  });
+});
+
+describe("closeSocket", () => {
+  it("does nothing before initSocket has run", async () => {
+    await expect(ctx.mod.closeSocket()).resolves.toBeUndefined();
+    expect(ctx.io.close).not.toHaveBeenCalled();
+  });
+
+  it("closes the socket.io server", async () => {
+    await ctx.mod.initSocket({} as never);
+    await ctx.mod.closeSocket();
+    expect(ctx.io.close).toHaveBeenCalledOnce();
+  });
+});
+
+describe("closeRedisClients", () => {
+  it("does nothing before initSocket has run", async () => {
+    await expect(ctx.mod.closeRedisClients()).resolves.toBeUndefined();
+    expect(ctx.pub.close).not.toHaveBeenCalled();
+  });
+
+  it("closes both ready clients gracefully", async () => {
+    await ctx.mod.initSocket({} as never);
+    await ctx.mod.closeRedisClients();
+
+    expect(ctx.pub.close).toHaveBeenCalledOnce();
+    expect(ctx.sub.close).toHaveBeenCalledOnce();
+    expect(ctx.pub.destroy).not.toHaveBeenCalled();
+
+    // A second call (e.g. a repeated shutdown step) is a no-op.
+    await ctx.mod.closeRedisClients();
+    expect(ctx.pub.close).toHaveBeenCalledOnce();
+  });
+
+  it("destroys a client that is still connecting", async () => {
+    // Startup still waiting for Redis when the SIGTERM arrives.
+    ctx.pub.connect.mockReturnValueOnce(new Promise<void>(() => undefined));
+    ctx.pub.isReady = false;
+    void ctx.mod.initSocket({} as never);
+    await Promise.resolve();
+
+    await ctx.mod.closeRedisClients();
+
+    expect(ctx.pub.destroy).toHaveBeenCalledOnce();
+    expect(ctx.pub.close).not.toHaveBeenCalled();
+    expect(ctx.sub.close).toHaveBeenCalledOnce();
+  });
+
+  it("skips a client that is not open", async () => {
+    await ctx.mod.initSocket({} as never);
+    ctx.sub.isOpen = false;
+
+    await ctx.mod.closeRedisClients();
+
+    expect(ctx.sub.close).not.toHaveBeenCalled();
+    expect(ctx.sub.destroy).not.toHaveBeenCalled();
+    expect(ctx.pub.close).toHaveBeenCalledOnce();
+  });
+
+  it("destroys a client whose graceful close fails", async () => {
+    await ctx.mod.initSocket({} as never);
+    const err = new Error("socket closed unexpectedly");
+    ctx.pub.close.mockRejectedValueOnce(err);
+
+    await ctx.mod.closeRedisClients();
+
+    expect(ctx.pub.destroy).toHaveBeenCalledOnce();
+    expect(ctx.log.warn).toHaveBeenCalledWith(
+      { err },
+      "redis client close failed; destroying it",
+    );
   });
 });

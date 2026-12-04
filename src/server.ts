@@ -2,7 +2,8 @@ import { app } from "./app.js";
 import { env } from "./config/env.js";
 import { config } from "./config/config.js";
 import http from "node:http";
-import { initSocket } from "./lib/socket.js";
+import { closeRedisClients, closeSocket, initSocket } from "./lib/socket.js";
+import { createShutdown } from "./lib/shutdown.js";
 import { verifyMailer } from "./lib/email/mailer.js";
 import { logger } from "./lib/logger.js";
 import { closeDb } from "./db/db.js";
@@ -34,64 +35,72 @@ const WORKER_STOP_TIMEOUT_MS = 10_000;
 
 const server = http.createServer(app);
 
-const io = await initSocket(server);
-
-// Non-fatal SMTP probe: logs whether email is ready, never blocks startup.
-void verifyMailer();
-
-server.listen(PORT, HOST, () => {
-  logger.info({ host: HOST, port: PORT }, "server listening");
-
-  if (config.s3DeletionWorker.enabled) {
-    startS3DeletionWorker({ intervalMs: config.s3DeletionWorker.intervalMs });
-  }
-
-  if (config.pendingUploadCleanup.enabled) {
-    startPendingUploadCleanup({
-      intervalMs: config.pendingUploadCleanup.intervalMs,
-    });
-  }
-});
-
-let shuttingDown = false;
-
-const shutdown = async (signal: NodeJS.Signals) => {
-  if (shuttingDown) {
-    return;
-  }
-  shuttingDown = true;
-  logger.info({ signal }, "shutting down");
-
-  // Last resort if a step below hangs (e.g. a stuck DB query).
-  setTimeout(() => {
-    logger.error({ timeoutMs: SHUTDOWN_TIMEOUT_MS }, "forced shutdown");
-    process.exit(1);
-  }, SHUTDOWN_TIMEOUT_MS).unref();
-
-  try {
-    // Stop scheduling and let in-flight worker runs finish first, while the
-    // DB pool is still open.
-    await Promise.all([
+const { shutdown, isShuttingDown } = createShutdown({
+  log: logger,
+  stopAccepting: () =>
+    new Promise<void>((resolve, reject) => {
+      server.close((err?: NodeJS.ErrnoException) => {
+        // Not listening yet (SIGTERM during startup): nothing to drain.
+        if (err && err.code !== "ERR_SERVER_NOT_RUNNING") {
+          reject(err);
+        } else {
+          resolve();
+        }
+      });
+    }),
+  // Let in-flight worker runs finish while the DB pool is still open.
+  stopWorkers: () =>
+    Promise.all([
       stopS3DeletionWorker({ timeoutMs: WORKER_STOP_TIMEOUT_MS }),
       stopPendingUploadCleanup({ timeoutMs: WORKER_STOP_TIMEOUT_MS }),
-    ]);
+    ]),
+  closeSocket,
+  closeRedis: closeRedisClients,
+  closeDb,
+  exit: (code) => process.exit(code),
+  timeoutMs: SHUTDOWN_TIMEOUT_MS,
+});
 
-    // Disconnects socket clients and closes the HTTP server: no new
-    // connections, in-flight requests complete.
-    await new Promise<void>((resolve, reject) => {
-      void io.close((err) => (err ? reject(err) : resolve()));
-    });
-
-    await closeDb();
-    logger.info("shutdown complete");
-    process.exit(0);
-  } catch (err) {
-    logger.error({ err }, "shutdown failed");
-    process.exit(1);
-  }
-};
-
+// Registered before startup, so a SIGTERM that arrives while Redis is still
+// connecting or before listen completes closes what was opened and exits 0.
 process.on("SIGTERM", (signal) => void shutdown(signal));
 process.on("SIGINT", (signal) => void shutdown(signal));
+
+const start = async () => {
+  await initSocket(server);
+  if (isShuttingDown()) {
+    return;
+  }
+
+  // Non-fatal SMTP probe: logs whether email is ready, never blocks startup.
+  void verifyMailer();
+
+  server.listen(PORT, HOST, () => {
+    logger.info({ host: HOST, port: PORT }, "server listening");
+    if (isShuttingDown()) {
+      return;
+    }
+
+    if (config.s3DeletionWorker.enabled) {
+      startS3DeletionWorker({ intervalMs: config.s3DeletionWorker.intervalMs });
+    }
+
+    if (config.pendingUploadCleanup.enabled) {
+      startPendingUploadCleanup({
+        intervalMs: config.pendingUploadCleanup.intervalMs,
+      });
+    }
+  });
+};
+
+start().catch((err: unknown) => {
+  // Shutdown destroys the Redis clients initSocket may still be connecting;
+  // that rejection is expected and shutdown exits on its own.
+  if (isShuttingDown()) {
+    return;
+  }
+  logger.fatal({ err }, "startup failed");
+  process.exit(1);
+});
 
 export { server };

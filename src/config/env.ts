@@ -58,8 +58,9 @@ const EnvSchema = z.object({
     )
     .pipe(z.array(z.url()).min(1)),
 
-  // In-process worker that deletes queued S3 objects (GDPR erasure). Off in
-  // tests regardless of this flag. Only the literal "false" disables it.
+  // In-process worker that deletes queued S3 objects (GDPR erasure). Accepts
+  // only "true" (default) or "false"; any other value fails validation at
+  // startup. Always off when NODE_ENV=test, whatever this flag says.
   S3_DELETION_WORKER_ENABLED: z
     .enum(["true", "false"])
     .default("true")
