@@ -12,7 +12,7 @@ import {
   assignmentQuerySchema,
   assignStudentToConsultantSchema,
 } from "./assignments.validators.js";
-import { uuidParamSchema } from "../../lib/validators.js";
+import { paginationSchema, uuidParamSchema } from "../../lib/validators.js";
 import { registerRoute } from "../../lib/openapi.js";
 
 const router = Router();
@@ -41,6 +41,29 @@ router.post(
   requireRole("admin"),
   validateBody(assignStudentToConsultantSchema),
   assignmentsController.assignStudentToConsultant,
+);
+
+// List every live assignment, paginated (admin student list)
+registerRoute({
+  method: "get",
+  path: "/api/v1/assignments/all",
+  tags: ["Assignments"],
+  summary: "List all live assignments",
+  description:
+    "Paginated list of every assignment that is not soft-deleted (id, consultantId, studentId, createdAt).",
+  request: { query: paginationSchema },
+  responses: {
+    200: { description: "Page of assignments with pagination" },
+    400: { description: "Validation error" },
+    ...ADMIN_ERRORS,
+  },
+});
+router.get(
+  "/all",
+  requireAuth,
+  requireRole("admin"),
+  validateQuery(paginationSchema),
+  assignmentsController.listAll,
 );
 
 // Get consultant's or student's assignments

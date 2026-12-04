@@ -217,6 +217,33 @@ export const assignmentsService = {
 
     return { data, total };
   },
+  // Every live assignment, one page at a time, so the admin student list can
+  // resolve each student's consultant with O(pages) requests instead of one
+  // request per student. A student has at most one live assignment
+  // (uniq_active_assignment), so each row is that student's current consultant.
+  listLiveForAdmin: async (page: number, limit: number) => {
+    const offset = (page - 1) * limit;
+    const where = isNull(consultantAssignmentsTable.deletedAt);
+
+    const [data, total] = await Promise.all([
+      db.query.consultantAssignmentsTable.findMany({
+        offset,
+        limit,
+        where,
+        // id breaks createdAt ties so pages never skip or repeat a row.
+        orderBy: (t, { asc }) => [asc(t.createdAt), asc(t.id)],
+        columns: {
+          id: true,
+          consultantId: true,
+          studentId: true,
+          createdAt: true,
+        },
+      }),
+      db.$count(consultantAssignmentsTable, where),
+    ]);
+
+    return { data, total };
+  },
   getStudentConsultantsForAdmin: async (id: string) => {
     const consultants = await db.query.consultantAssignmentsTable.findMany({
       where: (table, { eq }) => eq(table.studentId, id),

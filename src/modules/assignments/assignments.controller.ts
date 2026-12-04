@@ -5,7 +5,7 @@ import type {
   AssignStudentToConsultantDTO,
 } from "./assignments.types.js";
 import { assignmentsService } from "./assignments.service.js";
-import type { UuidParam } from "../../lib/validators.js";
+import type { PaginationParams, UuidParam } from "../../lib/validators.js";
 import createHttpError from "http-errors";
 import { isUniqueViolation } from "../../lib/service-helpers.js";
 
@@ -29,6 +29,18 @@ export const assignmentsController = {
       }
 
       throw createHttpError(400, "studentId or consultantId must be provided.");
+    } catch (err) {
+      next(err);
+    }
+  },
+  listAll: async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { page, limit } = req.query as unknown as PaginationParams;
+      const { data, total } = await assignmentsService.listLiveForAdmin(
+        page,
+        limit,
+      );
+      res.json({ data, pagination: { page, limit, total } });
     } catch (err) {
       next(err);
     }
