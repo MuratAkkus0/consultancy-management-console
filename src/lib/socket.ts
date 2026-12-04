@@ -71,3 +71,39 @@ export const getIo = () => {
 
   return io;
 };
+
+// Shutdown step: disconnects every socket client and closes the adapter. It
+// also calls close() on the HTTP server, which is a no-op when the caller has
+// already stopped it (socket.io ignores the "not running" error).
+export const closeSocket = async () => {
+  if (!io) {
+    return;
+  }
+  await io.close();
+};
+
+// Shutdown step, after closeSocket: closes the Redis pub/sub clients of the
+// socket.io adapter. A ready client is closed gracefully (close() is the
+// redis v5+ replacement of quit()); one that is still connecting, e.g. on a
+// SIGTERM during startup, is destroyed so its reconnect loop stops.
+export const closeRedisClients = async () => {
+  await Promise.all(
+    [redisPubClient, redisSubClient].map(async (client) => {
+      if (!client?.isOpen) {
+        return;
+      }
+      if (!client.isReady) {
+        client.destroy();
+        return;
+      }
+      try {
+        await client.close();
+      } catch (err) {
+        log.warn({ err }, "redis client close failed; destroying it");
+        client.destroy();
+      }
+    }),
+  );
+  redisPubClient = undefined;
+  redisSubClient = undefined;
+};
