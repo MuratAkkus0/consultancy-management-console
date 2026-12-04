@@ -385,7 +385,26 @@ async function phaseWeb() {
     const res = await web(`/blog/${MARK.postSlug}`);
     return { pass: res.status === 200 && res.text.includes(MARK.postTitle), detail: `HTTP ${res.status}` };
   });
-  await check(3, "web: draft post detail -> 404", async () => expectStatus(await web(`/blog/${MARK.draftSlug}`), 404));
+  // Next streams metadata to browsers, so notFound() arrives after the 200
+  // status line (a soft 404 with noindex). Crawlers get blocking metadata
+  // and a real 404 status; app/(public)/blog/[slug] relies on that.
+  await check(3, "web: draft post detail -> 404 for a crawler (Googlebot UA)", async () => {
+    const res = await request(WEB, "GET", `/blog/${MARK.draftSlug}`, {
+      headers: { Accept: "text/html", "Accept-Language": "tr", Cookie: "NEXT_LOCALE=tr", "User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" },
+    });
+    return { pass: res.status === 404 && !res.text.includes(MARK.draftTitle), detail: `HTTP ${res.status}, draft title ${res.text.includes(MARK.draftTitle) ? "PRESENT" : "absent"}` };
+  });
+  await check(3, "web: draft post detail in a browser = not-found page, noindex, no draft content", async () => {
+    const res = await request(WEB, "GET", `/blog/${MARK.draftSlug}`, {
+      headers: { Accept: "text/html", "Accept-Language": "tr", Cookie: "NEXT_LOCALE=tr", "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36" },
+    });
+    const noindex = /<meta name="robots" content="noindex/.test(res.text);
+    const hasDraft = res.text.includes(MARK.draftTitle) || res.text.includes("Draft body.");
+    return {
+      pass: (res.status === 404 || res.status === 200) && noindex && !hasDraft,
+      detail: `HTTP ${res.status}, noindex=${noindex}, draft content ${hasDraft ? "PRESENT" : "absent"}`,
+    };
+  });
 
   // ---- items 3 + 5: sitemap and robots
   const sitemap = await web("/sitemap.xml");
