@@ -27,6 +27,7 @@ import {
 } from "../../lib/email/templates.js";
 import type { ReviewDocumentDTO } from "./documents.types.js";
 import { logger } from "../../lib/logger.js";
+import { errorCodes } from "../../lib/log-fields.js";
 
 const log = logger.child({ module: "documents.notifications" });
 
@@ -106,7 +107,10 @@ const dispatch = (label: string, task: () => Promise<void>): void => {
   if (!isEmailConfigured && !isPushConfigured) return;
 
   void task().catch((err: unknown) => {
-    log.error({ err, notification: label }, "notification could not be sent");
+    log.error(
+      { ...errorCodes(err), notification: label },
+      "notification could not be sent",
+    );
   });
 };
 

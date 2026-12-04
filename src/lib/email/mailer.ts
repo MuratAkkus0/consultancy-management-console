@@ -1,6 +1,7 @@
 import nodemailer, { type Transporter } from "nodemailer";
 import { env } from "../../config/env.js";
 import { logger } from "../logger.js";
+import { errorCodes } from "../log-fields.js";
 
 const log = logger.child({ module: "mailer" });
 
@@ -48,6 +49,6 @@ export const verifyMailer = async () => {
     await getTransporter().verify();
     log.info("SMTP connection verified");
   } catch (err) {
-    log.error({ err }, "SMTP verification failed");
+    log.error(errorCodes(err), "SMTP verification failed");
   }
 };

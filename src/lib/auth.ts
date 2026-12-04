@@ -9,6 +9,7 @@ import { sendMail } from "./email/mailer.js";
 import { resetPasswordEmail, verifyEmail } from "./email/templates.js";
 import { config } from "../config/config.js";
 import { logger } from "./logger.js";
+import { authLogFields, errorCodes, toAuthLogLevel } from "./log-fields.js";
 
 const log = logger.child({ module: "auth" });
 
@@ -20,11 +21,12 @@ export const auth = betterAuth({
     provider: "pg",
     usePlural: true,
   }),
-  // better-auth hands over everything; LOG_LEVEL decides what is written.
+  // LOG_LEVEL decides what better-auth emits. Its args can hold a user row or
+  // request context, so only the error code and status are written (AKK-142).
   logger: {
-    level: "debug",
+    level: toAuthLogLevel(config.log.level),
     log: (level, message, ...args) => {
-      log[level]({ args }, message);
+      log[level](authLogFields(args), message);
     },
   },
   advanced: {
@@ -45,7 +47,7 @@ export const auth = betterAuth({
         const mail = resetPasswordEmail({ url, name: user.name });
         await sendMail({ to: user.email, ...mail });
       } catch (err) {
-        log.error({ err }, "failed to send reset-password email");
+        log.error(errorCodes(err), "failed to send reset-password email");
       }
     },
   },
@@ -72,7 +74,7 @@ export const auth = betterAuth({
         });
         await sendMail({ to: user.email, ...mail });
       } catch (err) {
-        log.error({ err }, "failed to send verification email");
+        log.error(errorCodes(err), "failed to send verification email");
       }
     },
   },

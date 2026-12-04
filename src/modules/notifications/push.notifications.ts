@@ -13,6 +13,7 @@ import {
   type PushPayload,
 } from "../../lib/push.js";
 import { logger } from "../../lib/logger.js";
+import { errorCodes } from "../../lib/log-fields.js";
 
 const log = logger.child({ module: "push.notifications" });
 
@@ -34,7 +35,10 @@ const dispatch = (label: string, task: () => Promise<void>): void => {
   if (!isPushConfigured) return;
 
   void task().catch((err: unknown) => {
-    log.error({ err, notification: label }, "notification could not be sent");
+    log.error(
+      { ...errorCodes(err), notification: label },
+      "notification could not be sent",
+    );
   });
 };
 

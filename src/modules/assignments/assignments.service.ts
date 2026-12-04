@@ -11,7 +11,11 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { consultantProfilesTable, users } from "../../db/index.js";
 import { applicationsService } from "../applications/applications.service.js";
 import { appointmentsService } from "../appointments/appointments.service.js";
-import { userBaseColumns, userIdentityColumns } from "../../db/selections.js";
+import {
+  userBaseColumns,
+  userContactColumns,
+  userIdentityColumns,
+} from "../../db/selections.js";
 
 export const assignmentsService = {
   editFeedbackForStudent: async (
@@ -247,18 +251,14 @@ export const assignmentsService = {
   getStudentConsultantsForAdmin: async (id: string) => {
     const consultants = await db.query.consultantAssignmentsTable.findMany({
       where: (table, { eq }) => eq(table.studentId, id),
-      with: {
-        consultant: true,
-      },
+      with: { consultant: { columns: userContactColumns } },
     });
     return consultants;
   },
   getConsultantStudentsForAdmin: async (id: string) => {
     const students = await db.query.consultantAssignmentsTable.findMany({
       where: (table, { eq }) => eq(table.consultantId, id),
-      with: {
-        student: true,
-      },
+      with: { student: { columns: userContactColumns } },
     });
     return students;
   },

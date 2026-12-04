@@ -112,11 +112,16 @@ describe("mailer with SMTP config", () => {
 
   it("verifyMailer logs and swallows a verification failure", async () => {
     const { mailer, transport, log } = await loadMailer(smtpEnv);
-    const err = new Error("ECONNREFUSED");
+    const err = Object.assign(new Error("connect ECONNREFUSED"), {
+      code: "ECONNREFUSED",
+    });
     transport.verify.mockRejectedValueOnce(err);
 
     await expect(mailer.verifyMailer()).resolves.toBeUndefined();
 
-    expect(log.error).toHaveBeenCalledWith({ err }, "SMTP verification failed");
+    expect(log.error).toHaveBeenCalledWith(
+      { errCode: "ECONNREFUSED" },
+      "SMTP verification failed",
+    );
   });
 });
