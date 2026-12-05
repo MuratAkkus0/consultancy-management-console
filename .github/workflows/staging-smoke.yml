@@ -207,6 +207,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: node smoke/.github/staging-smoke/smoke.mjs web
 
+      # AKK-369 / AKK-382: /home -> / redirect, sitemap, public pages, CMS
+      # home row kept. Raw curl/psql output is in this step's log.
+      - name: Checks - home redirect (items H1-H5)
+        if: ${{ !cancelled() }}
+        run: bash smoke/.github/staging-smoke/home-redirect.sh
+
       - name: Checks - browser (items 2, 4 in the admin UI)
         if: ${{ !cancelled() }}
         working-directory: frontend

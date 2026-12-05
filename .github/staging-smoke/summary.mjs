@@ -17,6 +17,11 @@ const ITEMS = {
   4: "Consultant can_manage_content=false -> 403 (API + admin URL); switch on -> allowed, legal pages 403",
   5: "Frontend /sitemap.xml and /robots.txt -> 200 with expected content",
   6: "Backend stdout has no email or search= value (PII redaction)",
+  H1: "GET /home -> 308/301 with Location: / (AKK-369)",
+  H2: "GET /home?x=1 -> 308/301 with Location: /?x=1 (AKK-369)",
+  H3: "/sitemap.xml has no /home entry and lists / (AKK-369)",
+  H4: "/, /services, /pricing, /about, /contact, /blog -> 200 (AKK-369)",
+  H5: "CMS home content row(s) kept in site_pages (read-only count) (AKK-369)",
 };
 const NOTES = {
   2: "Real S3 upload of the cover: **deferred to the production smoke** (no S3 endpoint override; no AWS credentials or spend here).",
