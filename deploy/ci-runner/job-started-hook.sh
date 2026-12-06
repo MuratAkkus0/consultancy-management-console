@@ -6,8 +6,11 @@
 # It is the runner-side fork guard: for pull_request events GitHub runs the
 # workflow file from the PR itself, so a fork PR can set runs-on to this runner's
 # labels and no expression in the workflow can stop it. This script can, because
-# it is baked into the runner image as a root-owned 0555 file (docker-compose.yml),
-# never taken from the job's checkout (_work).
+# it is baked into the runner image as a root-owned 0555 file (Dockerfile), never
+# taken from the job's checkout (_work), so the PR's checkout and workflow file
+# cannot change it. It does not stop a job that already runs: such a job can
+# disable it (sudo, runner-owned runner install, privileged dind). It keeps
+# untrusted fork PRs off an untampered runner.
 #
 # Allowed: push, workflow_dispatch, and pull_request whose head repository is
 # this repository. Everything else (fork PRs, pull_request_target, issue_comment,

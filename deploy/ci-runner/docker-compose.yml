@@ -38,17 +38,21 @@ services:
     # studio-ci-runner:latest is built by the studio-ci stack (~/ci-runner/stack,
     # content-management-platform deploy/ci-runner) in the same Colima VM; change
     # the base image there, not here. On top of it goes the fork guard, as a
-    # root-owned 0555 file the runner user (uid 1001) cannot change, outside _work,
-    # so a job (whose checkout is in _work) cannot change the guard that decides
-    # whether it may run.
+    # root-owned 0555 file outside _work, so the job's checkout and workflow file
+    # cannot change the guard that decides whether the job may run. It does not
+    # stop a job that already runs (trusted code): such a job can disable it
+    # (passwordless sudo in the base image, the runner-owned runner install,
+    # privileged dind). C1 keeps untrusted fork PRs off an untampered runner; see
+    # the runbook's "Trust model".
     #
     # Why not a bind mount of ./job-started-hook.sh: the Docker daemon runs in the
     # Colima VM and resolves bind-mount sources there, and the VM mounts no Mac
     # directory (only an empty read-only one, AKK-555 D2). Docker would mount an
     # empty root-owned directory in place of the hook and the guard would silently
     # be off. The build context, unlike a bind mount, is uploaded by the docker CLI
-    # from the Mac. .dockerignore keeps it to the Dockerfile and the hook. A new hook version
-    # takes effect only after a rebuild (start.sh runs "up -d --build").
+    # from the Mac. .dockerignore keeps it to the Dockerfile and the hook. A new
+    # hook version takes effect only after a rebuild (start.sh runs
+    # "up -d --build").
     # Dockerfile in this directory; it must build with the classic builder (the
     # CI Mac has no buildx, so no dockerfile_inline and no COPY --chmod).
     build:
