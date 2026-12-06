@@ -321,6 +321,9 @@ run_apply() {
   export HOME PATH USER="$CMP_USER" LOGNAME="$CMP_USER"
   XDG_RUNTIME_DIR="/run/user/$(id -u)"
   export XDG_RUNTIME_DIR
+  # sudo keeps the caller's working directory (cmp_deploy's home, which this
+  # user cannot read).
+  cd "$HOME"
 
   mkdir -p "$HOME/.cache"
   WORK="$(mktemp -d "$HOME/.cache/cmp-apply.XXXXXX")"
