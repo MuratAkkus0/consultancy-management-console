@@ -1,7 +1,11 @@
-# Template. deploy/remote-release.sh renders it and installs it as
-# /etc/caddy/sites/<inst>/consultancy.caddy (imported by the main Caddyfile
-# with 'import sites/*/*.caddy'). All values come from the installation's
-# root-owned conf, /etc/cmp/installations/<inst>.conf (deploy/host/provision.sh):
+# Template. deploy/host/provision.sh installs it as the root-owned
+# /usr/local/share/cmp/consultancy.caddy; deploy/host/cmp-caddy-site (run by
+# root, asked for by every backend deploy) renders it into
+# /etc/caddy/sites/<inst>/consultancy.caddy (root:root, imported by the main
+# Caddyfile with 'import sites/*/*.caddy'). A change to this file goes live
+# only when root re-runs provision.sh, never through a release (Aegis R2).
+# All values come from the installation's root-owned conf,
+# /etc/cmp/installations/<inst>.conf (deploy/host/provision.sh):
 #   __WEB_HOST__  the web app host   (WEB_HOST)
 #   __API_HOST__  the API host       (API_HOST)
 #   __APP_PORT__  the backend port   (APP_PORT)

@@ -332,7 +332,6 @@ run_apply() {
     HOME="$CMP_GATE_TEST_ROOT/home/$inst"
   else
     HOME="$(getent passwd "$CMP_USER" | cut -d: -f6)"
-    PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
   fi
   if [ -z "$HOME" ] || [ ! -d "$HOME" ]; then reject "no home directory for $CMP_USER" bad-user; fi
   export HOME PATH USER="$CMP_USER" LOGNAME="$CMP_USER"
@@ -346,6 +345,13 @@ run_apply() {
   WORK="$(mktemp -d "$HOME/.cache/cmp-apply.XXXXXX")"
   read_envelope
   verify_envelope "$@"
+
+  # Only now the user's own bin directory: the checks above ran with the fixed
+  # system PATH, so files this user owns could not influence them (Aegis N1).
+  if [ -z "$TEST_MODE" ]; then
+    PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+    export PATH
+  fi
 
   local app_root="$HOME/apps/consultancy-$component"
   local releases="$app_root/releases" release_dir="$app_root/releases/$sha" staging

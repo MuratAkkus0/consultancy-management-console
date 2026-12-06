@@ -171,10 +171,18 @@ if grep -q "^gpasswd -d cmp_pilot adm$" "$CALLS" && ! grep -qE "^(adm|systemd-jo
 else
   fail "group membership: $(grep -E '^(adm|systemd-journal):' "$R/etc/group")"
 fi
-if [ "$(stat -c %a "$R/etc/caddy/sites/pilot")" = 775 ] && grep -q "^chown root:cmp_pilot $R/etc/caddy/sites/pilot$" "$CALLS"; then
-  pass "Caddy directory /etc/caddy/sites/pilot: root:cmp_pilot 0775 (only its group writes)"
+if [ "$(stat -c %a "$R/etc/caddy/sites/pilot")" = 755 ] && grep -q "^chown root:root $R/etc/caddy/sites/pilot$" "$CALLS" &&
+  ! grep -q "^chown root:cmp_pilot $R/etc/caddy/sites/pilot$" "$CALLS"; then
+  pass "Caddy directory /etc/caddy/sites/pilot: root:root 0755 (not writable by the installation, Aegis R2)"
 else
   fail "Caddy directory: $(stat -c %a "$R/etc/caddy/sites/pilot")"
+fi
+if [ "$(stat -c %a "$R/usr/local/sbin/cmp-caddy-site")" = 755 ] &&
+  cmp -s "$R/usr/local/share/cmp/consultancy.caddy" "$(dirname "$PROVISION")/../caddy/consultancy.caddy" &&
+  [ "$(stat -c %a "$R/usr/local/share/cmp/consultancy.caddy")" = 644 ]; then
+  pass "cmp-caddy-site (0755) and the root-owned site template (0644) installed"
+else
+  fail "helper or template not installed"
 fi
 if [ "$(stat -c %a "$R/var/lib/caddy/.local/share/caddy")" = 700 ]; then
   pass "Caddy TLS storage set to 0700"
@@ -188,9 +196,10 @@ else
 fi
 sud="$R/etc/sudoers.d/cmp-pilot"
 if grep -qx 'cmp_deploy ALL=(cmp_pilot) NOPASSWD: /usr/local/sbin/cmp-deploy-gate apply pilot \*' "$sud" &&
-  grep -qx 'cmp_pilot ALL=(root) NOPASSWD: /usr/bin/systemctl reload caddy' "$sud" &&
+  grep -qx 'cmp_pilot ALL=(root) NOPASSWD: /usr/local/sbin/cmp-caddy-site pilot' "$sud" &&
+  ! grep -q 'reload caddy' "$sud" &&
   [ "$(grep -cv '^#' "$sud")" -eq 2 ] && [ "$(stat -c %a "$sud")" = 440 ] && grep -q "^visudo -cqf " "$CALLS"; then
-  pass "sudoers: exactly the gate line and the caddy reload line, visudo-checked, mode 440"
+  pass "sudoers: exactly the gate line and 'cmp-caddy-site pilot' (no 'reload caddy'), visudo-checked, mode 440"
 else
   fail "sudoers: $(cat "$sud")"
 fi
@@ -207,6 +216,11 @@ if grep -q "ip daddr 127.0.0.1 tcp dport { 15433, 16380 } meta skuid != { 0, $pi
   grep -q "ip daddr 127.0.0.1 tcp dport { 3002, 3011 } meta skuid != { 0, $pilot_uid, 998 } drop" "$nftf" &&
   grep -q "^nft -c -f " "$CALLS" && grep -q "^nft -f $nftf$" "$CALLS" && grep -qF 'include "/etc/nftables.d/cmp-owner.nft"' "$R/etc/nftables.conf"; then
   pass "nftables: database/cache ports only for uid $pilot_uid and root; app ports also for caddy; checked, loaded, persistent"
+else
+  fail "nftables: $(cat "$nftf")"
+fi
+if [ "$(grep -c 'tcp dport 2019 meta skuid != { 0, 998 } drop' "$nftf")" -eq 2 ]; then
+  pass "nftables: Caddy admin API (2019) only for root and caddy, IPv4 and IPv6 (Aegis R1)"
 else
   fail "nftables: $(cat "$nftf")"
 fi
@@ -272,6 +286,18 @@ expect_refused "missing value (no S3_BUCKET)" prod "${PROD[@]}" S3_BUCKET=
 expect_refused "reserved installation name 'deploy'" deploy "${PROD[@]}"
 expect_refused "installation name with a path" ../x "${PROD[@]}"
 expect_refused "malformed signing key" prod "${PROD[@]}" CMP_SIGNING_PUBKEY='ssh-rsa AAAA x'
+cp "$R/etc/caddy/Caddyfile" "$WORK/Caddyfile.bak"
+printf '{\n\tadmin 0.0.0.0:2019\n}\n' > "$R/etc/caddy/Caddyfile"
+expect_refused "Caddy admin API moved off localhost (admin 0.0.0.0:2019)" prod "${PROD[@]}"
+printf '{\n\tadmin unix//run/caddy-admin.sock\n}\n' > "$R/etc/caddy/Caddyfile"
+expect_refused "Caddy admin API on a unix socket" prod "${PROD[@]}"
+printf '{\n\tadmin off\n}\n' > "$R/etc/caddy/Caddyfile"
+expect_refused "Caddy admin API off (breaks reload)" prod "${PROD[@]}"
+printf '{\n\tadmin localhost:2019\n}\nimport sites/*/*.caddy\n' > "$R/etc/caddy/Caddyfile"
+before_tree="$(tree_state)"
+run_provision pilot
+if [ "$RC" -eq 0 ]; then pass "explicit 'admin localhost:2019' is accepted"; else fail "admin localhost:2019: rc=$RC $OUT"; fi
+cp "$WORK/Caddyfile.bak" "$R/etc/caddy/Caddyfile"
 
 # A suffix of another host is not a collision (api.app.example.test vs app.example.test).
 mkdir -p "$R/etc/caddy/sites/other"

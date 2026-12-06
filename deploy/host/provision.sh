@@ -23,7 +23,9 @@
 # Before it changes anything it checks every value, and it stops with exit 2
 # and NO change if a port or host name is already claimed by another
 # installation's conf, by another Caddy site directory, or (first run) by a
-# process listening on the port. A changed value on a re-run is refused too:
+# process listening on the port, or if the main Caddyfile moves Caddy's admin
+# API anywhere but localhost:2019 (the nftables rule guards that port).
+# A changed value on a re-run is refused too:
 # edit the conf by hand and re-run, after checking the impact.
 #
 # What it does (each step is skipped when already in place):
@@ -31,15 +33,19 @@
 #     plus the shared cmp_deploy (deploy gate key) and cmp_ops (status key);
 #     none of them in adm or systemd-journal;
 #  2. /etc/cmp/installations/<inst>.conf (root, 0644) and /etc/cmp/allowed_signers;
-#  3. /usr/local/sbin/cmp-deploy-gate and /usr/local/sbin/cmp-health;
-#  4. /etc/caddy/sites/<inst>/ (root:cmp_<inst> 0775: only that group writes),
-#     Caddy's TLS storage 0700, /var/lib/cmp-health/<inst>/;
-#  5. /etc/sudoers.d/cmp-<inst> (gate -> cmp_<inst>; cmp_<inst> -> reload caddy);
+#  3. /usr/local/sbin/cmp-deploy-gate, cmp-health and cmp-caddy-site, and the
+#     Caddy site template /usr/local/share/cmp/consultancy.caddy (from
+#     deploy/caddy/consultancy.caddy next to this folder);
+#  4. /etc/caddy/sites/<inst>/ (root:root 0755: only root, through
+#     cmp-caddy-site, writes the site file), Caddy's TLS storage 0700,
+#     /var/lib/cmp-health/<inst>/;
+#  5. /etc/sudoers.d/cmp-<inst> (gate -> cmp_<inst>; cmp_<inst> -> exactly
+#     'cmp-caddy-site <inst>');
 #  6. /etc/ssh/sshd_config.d/50-cmp.conf (keys of cmp_deploy/cmp_ops only from
 #     root-owned /etc/ssh/cmp_authorized_keys/<user>; no key for cmp_<inst>);
 #  7. nftables table inet cmp_owner: each installation's loopback ports accept
 #     connections only from its own uid and root (and caddy, for the two app
-#     ports);
+#     ports); Caddy's admin API (127.0.0.1:2019) only from root and caddy;
 #  8. /proc mounted with hidepid=invisible;
 #  9. rootless Docker for cmp_<inst>.
 # Then it audits the cmp_deploy / cmp_ops keys (every key must carry
@@ -86,6 +92,8 @@ SITES="$R/etc/caddy/sites"
 CADDY_DIR_REAL="/etc/caddy/sites/$INST"
 HEALTH_ROOT="$R/var/lib/cmp-health"
 SBIN="$R/usr/local/sbin"
+SHARE="$R/usr/local/share/cmp"
+TEMPLATE_SRC="$(cd "$SRC/.." && pwd)/caddy/consultancy.caddy"
 SUDOERS="$R/etc/sudoers.d/cmp-$INST"
 SSHD_DROPIN="$R/etc/ssh/sshd_config.d/50-cmp.conf"
 KEYS_DIR="$R/etc/ssh/cmp_authorized_keys"
@@ -204,9 +212,24 @@ if [ -z "$TEST" ]; then
   [ -f /etc/caddy/Caddyfile ] || refuse "/etc/caddy/Caddyfile not found"
 fi
 getent passwd caddy > /dev/null || refuse "the caddy user does not exist"
-for f in cmp-deploy-gate cmp-health; do
+for f in cmp-deploy-gate cmp-health cmp-caddy-site; do
   [ -f "$SRC/$f" ] || refuse "$SRC/$f is missing: run provision.sh from a checkout of deploy/host"
 done
+[ -f "$TEMPLATE_SRC" ] || refuse "$TEMPLATE_SRC is missing: copy deploy/host AND deploy/caddy from the release"
+
+# Caddy's admin API must stay on localhost:2019, where the nftables rule
+# (step 7) lets only root and caddy connect (Aegis R1). Anything else (another
+# address, a unix socket, 'off', which also breaks 'systemctl reload caddy')
+# is refused.
+if [ -f "$R/etc/caddy/Caddyfile" ]; then
+  while IFS= read -r admin_line; do
+    admin_value="$(awk '{print $2}' <<< "$admin_line")"
+    case "$admin_value" in
+      localhost:2019 | 127.0.0.1:2019) ;;
+      *) refuse "the main Caddyfile sets 'admin ${admin_value}'; it must be absent or 'admin localhost:2019'" ;;
+    esac
+  done < <(grep -E '^[[:space:]]*admin([[:space:]]|$)' "$R/etc/caddy/Caddyfile" || true)
+fi
 
 say "checks passed for installation '$INST' (user $OWNER); applying."
 
@@ -332,10 +355,15 @@ grep -q "^cmp-$INST " "$SIGNERS" || say "NOTE: no signing key for cmp-$INST in /
 # --- 3. gate and health commands ----------------------------------------------
 put_file "$SBIN/cmp-deploy-gate" 755 root:root < "$SRC/cmp-deploy-gate"
 put_file "$SBIN/cmp-health" 755 root:root < "$SRC/cmp-health"
+put_file "$SBIN/cmp-caddy-site" 755 root:root < "$SRC/cmp-caddy-site"
+ensure_dir "$SHARE" 755 root:root
+put_file "$SHARE/consultancy.caddy" 644 root:root < "$TEMPLATE_SRC"
 
 # --- 4. Caddy and health directories ------------------------------------------
 ensure_dir "$SITES" 755 root:root
-ensure_dir "$SITES/$INST" 775 "root:$OWNER"
+# Root-owned: code running as the installation user cannot write Caddy config
+# (Aegis R2); cmp-caddy-site renders it from root-owned inputs.
+ensure_dir "$SITES/$INST" 755 root:root
 caddy_storage="$R/var/lib/caddy/.local/share/caddy"
 if [ -d "$caddy_storage" ]; then
   chmod 700 "$caddy_storage"
@@ -355,9 +383,10 @@ sudo_tmp="$(mktemp)"
 cat > "$sudo_tmp" <<EOF
 # Installation '$INST' (AKK-543). Written by deploy/host/provision.sh.
 # The deploy gate hands a verified release to the installation user; the
-# installation user may reload Caddy after writing its own site file.
+# installation user may have root render its own Caddy site from root-owned
+# inputs (exact argument, nothing else).
 cmp_deploy ALL=($OWNER) NOPASSWD: /usr/local/sbin/cmp-deploy-gate apply $INST *
-$OWNER ALL=(root) NOPASSWD: /usr/bin/systemctl reload caddy
+$OWNER ALL=(root) NOPASSWD: /usr/local/sbin/cmp-caddy-site $INST
 EOF
 visudo -cqf "$sudo_tmp" > /dev/null || {
   rm -f "$sudo_tmp"
@@ -406,6 +435,9 @@ nft_tmp="$(mktemp)"
   echo "table inet cmp_owner {"
   echo "	chain output {"
   echo "		type filter hook output priority 0; policy accept;"
+  echo "		# Caddy admin API: only root and caddy (systemctl reload caddy runs as caddy)"
+  echo "		ip daddr 127.0.0.1 tcp dport 2019 meta skuid != { 0, $caddy_uid } drop"
+  echo "		ip6 daddr ::1 tcp dport 2019 meta skuid != { 0, $caddy_uid } drop"
   for c in "$CONF_DIR"/*.conf; do
     [ -f "$c" ] || continue
     name="$(basename "$c" .conf)"

@@ -33,7 +33,8 @@ mkdir -p /root/cmp-migration && chmod 700 /root/cmp-migration
    (required reviewer: Murat) with `CMP_INSTALLATION=prod`,
    `PUBLIC_WEB_HOST`, `PUBLIC_API_HOST`, `VPS_ENV_FILE`, `SMTP_*`,
    `DEPLOY_SIGNING_KEY` (new ed25519 key `cmp-prod`), a **new** `VPS_SSH_KEY`
-   for `cmp_deploy`, `VPS_HOST`, `VPS_PORT`, `VPS_KNOWN_HOSTS`, and in the
+   for `cmp_deploy`, `VPS_HOST`, `VPS_PORT`, `VPS_KNOWN_HOSTS` (required; the
+   job fails without it), deployment branches limited to `master`, and in the
    frontend repo its `NEXT_PUBLIC_*` variables and `FRONTEND_PORT=3010`. The
    repository-level copies are deleted (`vps-deploy.md`, *GitHub settings*).
 4. The prod IAM policies name only the prod bucket (`docs/runbooks/aws-installation-bucket.md`,
@@ -41,8 +42,9 @@ mkdir -p /root/cmp-migration && chmod 700 /root/cmp-migration
 5. Record (read-only): `free -m`, `df -h`, `sshd -T | grep -Ei '^(passwordauthentication|permitrootlogin)'`,
    unattended upgrades on (`systemctl is-enabled unattended-upgrades`,
    `apt-config dump | grep -i Unattended-Upgrade::`).
-6. Check out the release sha on a trusted machine; you need `deploy/host` and
-   `deploy/infra` from it.
+6. Check out the release sha on a trusted machine; you need `deploy/host`,
+   `deploy/caddy` and `deploy/infra` from it (`provision.sh` installs the
+   Caddy site template from `deploy/caddy`).
 
 ## 1. Start: stop the old application (downtime starts)
 
@@ -80,13 +82,15 @@ mv /etc/caddy/sites/otto/consultancy.caddy /root/cmp-migration/otto-consultancy.
 `stop`, not `down`: the containers and volumes stay. Ports 3001, 3010, 15432
 and 16379 are now free (`ss -ltn`). In `/etc/caddy/Caddyfile`, replace the
 `import sites/otto/*.caddy` line with `import sites/*/*.caddy` (keep a copy
-in `/root/cmp-migration/`), make sure there is no `log` directive, then
+in `/root/cmp-migration/`), make sure there is no `log` directive and no
+`admin` option other than `admin localhost:2019` (provision.sh refuses any
+other), then
 `caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy`.
 
 ## 4. Provision `cmp_prod`
 
 ```bash
-cd <copy of deploy/host from the release>                                                       #root
+cd <copy of deploy/host from the release; deploy/caddy must sit next to it>                       #root
 WEB_HOST=<prod web host> API_HOST=<prod api host> \
 APP_PORT=3001 FRONTEND_PORT=3010 PG_PORT=15432 VALKEY_PORT=16379 \
 S3_BUCKET=akkus-studio-consultancy-documents-prod \
@@ -188,7 +192,8 @@ key from root and `otto_agent` and records the audit, item 1 test 9).
 | 6 | Owner rules | `nft list table inet cmp_owner` shows the prod ports with `skuid != { 0, <cmp_prod uid> }` |
 | 7 | Home and groups | `stat -c '%a %U' /home/cmp_prod` → `700 cmp_prod`; `id cmp_prod` has no `adm`/`systemd-journal` |
 | 8 | No key for `cmp_prod` | `ls /home/cmp_prod/.ssh/authorized_keys` → no such file |
-| 9 | sudo | `sudo -l -U cmp_ops` → nothing; `sudo -l -U cmp_deploy` → only the gate line |
+| 9 | sudo | `sudo -l -U cmp_ops` → nothing; `sudo -l -U cmp_deploy` → only the gate line; `sudo -l -U cmp_prod` → only `/usr/local/sbin/cmp-caddy-site prod` |
+| 9b | Caddy config | `stat -c '%a %U:%G' /etc/caddy/sites/prod /etc/caddy/sites/prod/consultancy.caddy` → `755 root:root`, `644 root:root`; as `cmp_prod`: `curl -s --max-time 3 localhost:2019/config/` fails |
 | 10 | Gate log | `journalctl -t cmp-deploy-gate -n 4` → `result=ok` for both deploys |
 | 11 | hidepid | `findmnt -no OPTIONS /proc` contains `hidepid=invisible` |
 | 12 | Counts | step 8 `diff` empty |

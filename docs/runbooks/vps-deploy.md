@@ -46,6 +46,20 @@ can read an installation's data.
   ```
 
   No env content, log line, SQL or personal data can be in it.
+- **Caddy config is root's** (Aegis R2): `/etc/caddy/sites/<inst>/` is
+  `root:root 0755`. A deploy asks for the site with
+  `sudo -n /usr/local/sbin/cmp-caddy-site <inst>` (the only sudo right of
+  `cmp_<inst>`, exact argument). The helper renders the file from the
+  root-owned conf and the root-owned template
+  `/usr/local/share/cmp/consultancy.caddy`, runs `caddy validate`, reloads and
+  restores the previous file on failure. Code running as an installation user
+  therefore cannot add a log, serve Caddy's TLS storage or proxy to another
+  installation. A change to `deploy/caddy/consultancy.caddy` goes live only
+  when root re-runs `provision.sh`.
+- **Caddy's admin API** (`localhost:2019`, unauthenticated) accepts
+  connections only from root and the caddy user (nftables, Aegis R1); the main
+  Caddyfile must not move it (`provision.sh` refuses any `admin` other than
+  `localhost:2019`).
 - **Restores, data-level debugging and anything inside a `cmp_<inst>` home are
   Murat-only** (root), or break-glass under a recorded, time-limited grant.
   Agents have no path to them.
@@ -71,7 +85,7 @@ can read an installation's data.
 | Erasure ledger | `~/state/erasure-ledger.jsonl` (mode 600, dir 700; outside the dump folder), copied to `s3://<this installation's bucket>/ledger/<dump name>.jsonl` (30 days). See *Erasure ledger* | |
 | Alert marker files | `~/.local/state/consultancy/{backup-failures,s3-deadletter-alerts}.log` | |
 | Status file | `/var/lib/cmp-health/<inst>/status.json` (written by this user, read by `cmp_ops`) | |
-| Caddy site | `/etc/caddy/sites/<inst>/consultancy.caddy` (rendered from `deploy/caddy/consultancy.caddy`; directory `root:cmp_<inst>` 0775, so only this installation writes it) | 80/443 |
+| Caddy site | `/etc/caddy/sites/<inst>/consultancy.caddy`, rendered by root (`cmp-caddy-site <inst>`) from `/usr/local/share/cmp/consultancy.caddy` (installed by `provision.sh` from `deploy/caddy/consultancy.caddy`); directory and file `root:root` | 80/443 |
 | Installation conf | `/etc/cmp/installations/<inst>.conf` (root, 0644): user, host names, the four ports, bucket, Caddy directory, body limit | |
 
 Today's values (the conf is the source of truth):
@@ -138,8 +152,14 @@ Backend repo, per environment (`production`, `pilot`):
 | `VPS_HOST` | secret | the VPS address |
 | `VPS_SSH_KEY` | secret | the `cmp_deploy` private key (its public half carries `restrict,command="/usr/local/sbin/cmp-deploy-gate"`) |
 | `VPS_PORT` | variable | `2003` |
-| `VPS_KNOWN_HOSTS` | variable (recommended) | the server's `[host]:2003 ssh-ed25519 ...` line; without it the workflow trusts `ssh-keyscan` |
+| `VPS_KNOWN_HOSTS` | variable (**required**) | the server's `[host]:2003 ssh-ed25519 ...` line(s). The job fails without it: the host key is pinned, never trusted on first use (Aegis R4) |
 | `VPS_USER` | variable (optional) | default `cmp_deploy` |
+
+**Deployment branches:** set each environment to allow deployments from
+`master` only. The workflow also refuses to sign a commit that is not on
+`master` (`git merge-base --is-ancestor HEAD origin/master`, before
+`Sign release`; Aegis R3), because `ref` is free input and the environment's
+branch rule only looks at the branch the workflow runs from.
 
 **Delete the repository-level copies** of `VPS_ENV_FILE`, `VPS_SSH_KEY`,
 `SMTP_*` and `PUBLIC_*_HOST` once the environments exist: GitHub falls back to
@@ -163,7 +183,7 @@ spend, GitHub settings); the authorisation is recorded on AKK-549.
    commit to the host and run, with this installation's values:
 
    ```bash
-   git archive <sha> deploy/host | ssh root@vps 'D=$(mktemp -d) && tar x -C "$D" && \
+   git archive <sha> deploy/host deploy/caddy | ssh root@vps 'D=$(mktemp -d) && tar x -C "$D" && \
      WEB_HOST=app.pilot.example.com API_HOST=api.pilot.example.com \
      APP_PORT=3002 FRONTEND_PORT=3011 PG_PORT=15433 VALKEY_PORT=16380 \
      S3_BUCKET=<pilot bucket> CMP_SIGNING_PUBKEY="ssh-ed25519 AAAA… cmp-pilot" \
@@ -177,9 +197,12 @@ spend, GitHub settings); the authorisation is recorded on AKK-549.
    conf, the signer line, `cmp-deploy-gate` and `cmp-health`, the Caddy and
    status directories, the sudoers file, the sshd drop-in, the nftables owner
    rules and `hidepid`. It ends with an audit of the `cmp_deploy` / `cmp_ops`
-   keys (exit 3 if one lacks `restrict,command=`). Once per host, the main
-   Caddyfile must contain `import sites/*/*.caddy` and no `log` directive
-   (provision.sh warns otherwise).
+   keys (exit 3 if one lacks `restrict,command=`). It also installs
+   `cmp-caddy-site` and the site template, and adds the nftables rule that
+   keeps Caddy's admin API (port 2019) to root and caddy. Once per host, the
+   main Caddyfile must contain `import sites/*/*.caddy`, no `log` directive
+   (provision.sh warns), and no `admin` option other than `admin
+   localhost:2019` (provision.sh refuses anything else, exit 2).
 4. **Keys** (Murat): put the deploy public key into
    `/etc/ssh/cmp_authorized_keys/cmp_deploy` and the operator key(s) into
    `…/cmp_ops`, root:root 0644, each line prefixed as in *Access model*. Re-run
@@ -246,15 +269,18 @@ The gate verifies everything (see *Access model*), unpacks the release to
    an edited row; legal pages are skipped because their fixtures are
    placeholders). A failure only prints a warning; nothing is written then.
 6. Flips `current`, restarts the service, checks `http://127.0.0.1:$APP_PORT/health`.
-7. Renders and installs `/etc/caddy/sites/<inst>/consultancy.caddy`
-   (backup/restore of the previous file, full `caddy validate` before every
-   `sudo -n /usr/bin/systemctl reload caddy`), checks the public health URL.
+7. Asks root for the Caddy site: `sudo -n /usr/local/sbin/cmp-caddy-site <inst>`
+   renders `/etc/caddy/sites/<inst>/consultancy.caddy` from the conf and the
+   root-owned template, validates the whole configuration, reloads Caddy and
+   restores the previous file itself on failure (an unchanged site is a
+   no-op). Then checks the public health URL.
 8. Enables `consultancy-s3-deadletter-check.timer` and
    `cmp-health-snapshot.timer` (and writes the status file once), prunes to 5
    releases.
 
-Steps 6 and 7 roll back on failure: previous Caddy file restored (or the new
-file removed on a first deploy), previous release relinked and restarted. A
+Steps 6 and 7 roll back on failure: previous release relinked and restarted
+(the site file depends only on root-owned inputs, so a release rollback does
+not change it). A
 first deploy that fails at step 4 or later leaves `consultancy-backend.service`
 stopped and disabled, so a reboot does not start an unchecked release.
 
@@ -267,8 +293,12 @@ stopped and disabled, so a reboot does not start an unchecked release.
   (`/var/lib/caddy/.local/share/caddy`, owner caddy, mode 0700).
 - **Per-site upload limit**: `request_body { max_size <MAX_BODY> }` on both
   hosts (default 2MB; documents go straight to S3 with a presigned POST).
-- Each installation writes only its own `/etc/caddy/sites/<inst>/`; a
-  duplicate host name fails `caddy validate` and the gate's allowlist.
+- No installation writes Caddy config: `cmp-caddy-site` (root) renders each
+  site from root-owned inputs only; a duplicate host name fails `caddy
+  validate`, the gate's allowlist and `provision.sh`'s collision check.
+- Caddy's admin API stays on `localhost:2019`, reachable only by root and
+  caddy (nftables). Check on the host: as `cmp_pilot`,
+  `curl -s --max-time 3 localhost:2019/config/` must fail; as root it answers.
 
 ## Rollback
 

@@ -10,7 +10,9 @@
 # the same user's rootless Docker (deploy/infra). Ports, host names and the
 # Caddy directory come from the root-owned installation conf, written by
 # deploy/host/provision.sh. The only privileged command is
-# 'sudo -n /usr/bin/systemctl reload caddy'. Runbook: docs/runbooks/vps-deploy.md
+# 'sudo -n /usr/local/sbin/cmp-caddy-site <inst>', which renders the Caddy
+# site from root-owned inputs (this user cannot write Caddy config).
+# Runbook: docs/runbooks/vps-deploy.md
 #
 # NEVER use 'set -x' here: the trace would leak env values into the Actions log.
 set -euo pipefail
@@ -73,47 +75,19 @@ is_port() { [[ "$1" =~ ^[0-9]{4,5}$ ]] && [ "$1" -ge 1024 ] && [ "$1" -le 65535 
 # Caddy fronts the app, so a direct port check only proves half the path.
 APP_PORT="$(conf_get APP_PORT)"
 WEB_PORT="$(conf_get FRONTEND_PORT)"
-MAX_BODY="$(conf_get MAX_BODY)"
-MAX_BODY="${MAX_BODY:-2MB}"
-CADDY_DIR="$(conf_get CADDY_DIR)"
 if ! is_port "$APP_PORT" || ! is_port "$WEB_PORT"; then
   echo "APP_PORT / FRONTEND_PORT in $CONF are not port numbers >= 1024." >&2
   exit 1
 fi
-if [[ ! "$MAX_BODY" =~ ^[0-9]{1,4}(KB|MB)$ ]]; then
-  echo "MAX_BODY in $CONF must look like 2MB or 512KB." >&2
-  exit 1
-fi
-if [ "$CADDY_DIR" != "/etc/caddy/sites/$INST" ]; then
-  echo "CADDY_DIR in $CONF must be /etc/caddy/sites/$INST." >&2
-  exit 1
-fi
 HEALTH_URL="http://127.0.0.1:$APP_PORT/health"
 
-# This repo owns exactly this one site file, holding both hosts of the
-# installation. The frontend repo deploys no Caddy config.
-CADDY_TEMPLATE="$RELEASE_DIR/deploy/caddy/consultancy.caddy"
-CADDY_SRC=""
-CADDY_DEST="$CADDY_DIR/consultancy.caddy"
-CADDY_BACKUP=""
-# Set once update_caddy has written CADDY_DEST; restore_caddy undoes only that.
-CADDY_CHANGED=""
+# The Caddy site of this installation (/etc/caddy/sites/<inst>/consultancy.caddy)
+# is rendered by root from the conf and the root-owned template
+# (deploy/host/cmp-caddy-site, AKK-543 Aegis R2); this script only asks for it.
+CADDY_SITE_HELPER="/usr/local/sbin/cmp-caddy-site"
 
 PUBLIC_HOST="$API_HOST"
 PUBLIC_HEALTH_URL="https://$PUBLIC_HOST/health"
-
-# An EXIT trap decides the script's exit status whenever the script ends without
-# an explicit 'exit', so this must not end on a false test: '[ -n "" ] && rm'
-# returns 1 and would fail a deploy that actually succeeded.
-cleanup() {
-  if [ -n "$CADDY_BACKUP" ]; then
-    rm -f "$CADDY_BACKUP"
-  fi
-  if [ -n "$CADDY_SRC" ]; then
-    rm -f "$CADDY_SRC"
-  fi
-}
-trap cleanup EXIT
 
 # A bare DNS name only: anything else (a scheme, a path, a space, a Caddy brace)
 # would change the meaning of the rendered site file.
@@ -181,81 +155,12 @@ check_public_health() {
   return 1
 }
 
-reload_caddy() {
-  # Validate the whole Caddyfile, not just this fragment: a fragment can be
-  # valid on its own and still collide with another site block. A reload of a
-  # broken config would take down every host at once.
-  local out
-  out="$(caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile 2>&1)" || {
-    echo "caddy validate failed:" >&2
-    echo "$out" | tail -20 >&2
-    return 1
-  }
-  # -n: fail instead of hanging on a password prompt. The exact command of the
-  # installation's sudoers line (deploy/host/provision.sh).
-  sudo -n /usr/bin/systemctl reload caddy
-  echo "Caddy reloaded."
-}
-
-render_caddy() {
-  if [ ! -f "$CADDY_TEMPLATE" ]; then
-    echo "Caddy site template missing from the release: $CADDY_TEMPLATE" >&2
-    return 1
-  fi
-
-  CADDY_SRC="$(mktemp)" || return 1
-  # Both hosts passed is_hostname, the ports are digits only and MAX_BODY is
-  # digits plus KB/MB, so none of them holds a sed metacharacter.
-  sed -e "s/__WEB_HOST__/$WEB_HOST/g" -e "s/__API_HOST__/$API_HOST/g" \
-    -e "s/__APP_PORT__/$APP_PORT/g" -e "s/__WEB_PORT__/$WEB_PORT/g" \
-    -e "s/__MAX_BODY__/$MAX_BODY/g" \
-    "$CADDY_TEMPLATE" > "$CADDY_SRC" || return 1
-
-  if grep -q '__[A-Z_]*__' "$CADDY_SRC"; then
-    echo "Unrendered placeholder left in the Caddy site file." >&2
-    return 1
-  fi
-}
-
+# Renders and installs the site file, validates the whole Caddy configuration
+# and reloads Caddy, all as root through the one sudoers line; it restores the
+# previous file itself on failure. An unchanged site is a no-op.
 update_caddy() {
-  render_caddy || return 1
-
-  # /etc/caddy/sites/<inst> is writable for this installation's group only
-  # (provision.sh), so the first deploy creates the file itself; the main
-  # Caddyfile imports sites/*/*.caddy.
-  if [ -f "$CADDY_DEST" ] && cmp -s "$CADDY_SRC" "$CADDY_DEST"; then
-    echo "Caddy config unchanged."
-    return 0
-  fi
-
-  if [ -f "$CADDY_DEST" ]; then
-    local backup
-    backup="$(mktemp)" || return 1
-    # Only arm restore_caddy once the backup is complete; restoring a partial
-    # copy would be worse than leaving the untouched live file alone.
-    cp "$CADDY_DEST" "$backup" || { rm -f "$backup"; return 1; }
-    CADDY_BACKUP="$backup"
-  fi
-
-  CADDY_CHANGED=1
-  cp "$CADDY_SRC" "$CADDY_DEST" || return 1
-  # mktemp made the source 0600; caddy runs as its own user and must read it.
-  chmod 644 "$CADDY_DEST" || return 1
-  echo "Caddy config updated."
-
-  reload_caddy
-}
-
-restore_caddy() {
-  [ -n "$CADDY_CHANGED" ] || return 0
-  if [ -n "$CADDY_BACKUP" ]; then
-    echo "Restoring the previous Caddy config." >&2
-    cp "$CADDY_BACKUP" "$CADDY_DEST"
-  else
-    echo "Removing the Caddy config this deploy created." >&2
-    rm -f "$CADDY_DEST"
-  fi
-  reload_caddy || echo "Caddy reload failed while restoring - manual action needed." >&2
+  # -n: fail instead of hanging on a password prompt.
+  sudo -n "$CADDY_SITE_HELPER" "$INST"
 }
 
 rollback_release() {
@@ -480,14 +385,15 @@ fi
 # --- proxy ------------------------------------------------------------------
 # Only now: a Caddy pointing at an app that never came up would serve 502s.
 
+# The site file only depends on the root-owned conf and template, not on the
+# release, so there is nothing to restore here on failure: cmp-caddy-site has
+# already put the previous file back if its own step failed.
 if ! update_caddy; then
-  restore_caddy
   rollback_release
   exit 1
 fi
 
 if ! check_public_health; then
-  restore_caddy
   rollback_release
   exit 1
 fi

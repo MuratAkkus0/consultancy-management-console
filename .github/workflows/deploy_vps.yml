@@ -70,6 +70,8 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.ref }}
+          # Full history: the next step checks the commit is on master.
+          fetch-depth: 0
 
       # github.sha is NOT the deployed code on workflow_dispatch: it is the head
       # of the branch the workflow runs from, whatever 'ref' says. Naming the
@@ -78,6 +80,20 @@ jobs:
       - name: Resolve release SHA
         id: release
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # Only reviewed, merged code is signed (AKK-543, Aegis R3). 'ref' is
+      # free input, and GitHub's environment branch rules only look at the
+      # branch the workflow runs from, so without this check the signing key
+      # would sign any branch. Before 'Sign release' on purpose.
+      - name: Require a commit that is on master
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master
+          if ! git merge-base --is-ancestor HEAD origin/master; then
+            echo "Commit $(git rev-parse HEAD) is not on master: only merged code is signed and deployed." >&2
+            exit 1
+          fi
+          echo "Commit $(git rev-parse HEAD) is on master."
 
       - uses: actions/setup-node@v6
         with:
@@ -216,8 +232,9 @@ jobs:
           # The deploy key belongs to cmp_deploy, whose only command is the
           # gate (restrict,command="/usr/local/sbin/cmp-deploy-gate").
           VPS_USER: ${{ vars.VPS_USER || 'cmp_deploy' }}
-          # Optional: the server's known_hosts line(s). Set it to pin the host
-          # key; without it the key is trusted on first use via ssh-keyscan.
+          # Required: the server's known_hosts line(s). The signed envelope
+          # carries the env file, so the host key is pinned, never trusted on
+          # first use (AKK-543, Aegis R4).
           VPS_KNOWN_HOSTS: ${{ vars.VPS_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
@@ -255,13 +272,11 @@ jobs:
           EOF
           )
 
-          if [ -n "$VPS_KNOWN_HOSTS" ]; then
-            printf '%s\n' "$VPS_KNOWN_HOSTS" >> ~/.ssh/known_hosts
-          else
-            echo "::warning::VPS_KNOWN_HOSTS is not set; trusting the host key from ssh-keyscan."
-            ssh-keyscan -p "$VPS_PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          if [ -z "$VPS_KNOWN_HOSTS" ]; then
+            echo "VPS_KNOWN_HOSTS is not set in environment ${{ inputs.installation }}: the host key must be pinned." >&2
+            exit 1
           fi
-          test -s ~/.ssh/known_hosts || { echo "no known host key for the VPS" >&2; exit 1; }
+          printf '%s\n' "$VPS_KNOWN_HOSTS" >> ~/.ssh/known_hosts
 
       # One ssh call: the forced command on the server puts this line into
       # SSH_ORIGINAL_COMMAND for cmp-deploy-gate, and the signed envelope is
