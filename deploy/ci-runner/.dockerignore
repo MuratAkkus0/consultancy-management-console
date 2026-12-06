@@ -1,0 +1,4 @@
+# The runner image build context (docker-compose.yml) needs only the fork guard.
+# Keep everything else, e.g. a local .env, out of the upload.
+*
+!job-started-hook.sh

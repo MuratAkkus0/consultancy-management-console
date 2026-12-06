@@ -39,8 +39,14 @@ The real controls are:
    runs before every job on this runner (`ACTIONS_RUNNER_HOOK_JOB_STARTED`)
    and fails the job before any step unless the event is `push`,
    `workflow_dispatch`, or a `pull_request` whose head repository is this
-   repository. It is mounted read-only from the stack directory on the Mac,
-   never from the job's checkout, so a workflow cannot change it. Its tests:
+   repository. It is baked into the runner image (root-owned, mode 0555,
+   outside `_work`), never taken from the job's checkout, so a workflow cannot
+   change it. It is not bind-mounted: the Docker daemon resolves bind-mount
+   sources inside the Colima VM, which mounts no Mac directory (AKK-555 D2), so
+   Docker would silently mount an empty directory instead. The image build
+   context is uploaded from the Mac by the docker CLI, so baking works.
+   [`check-hook.sh`](../../deploy/ci-runner/check-hook.sh) verifies the hook
+   inside the running runner. Its tests:
    `bash deploy/ci-runner/test-job-started-hook.sh` (run in the CI
    `shellcheck` job).
 
@@ -92,14 +98,16 @@ and update `ci.yml` and `staging-smoke.yml` together.
 CI_MAC=murat@MacBook-Air-von-Murat.local
 ssh "$CI_MAC" 'mkdir -p ~/ci-runner/consultancy'
 rsync -a deploy/ci-runner/ "$CI_MAC":ci-runner/consultancy/
-# The fork guard must be in the stack directory before the runner starts.
+# The fork guard must be in the stack directory before the runner image is built.
 ssh "$CI_MAC" 'test -r ~/ci-runner/consultancy/job-started-hook.sh'
 TOKEN=$(gh api -X POST repos/MuratAkkus0/consultancy-management-console/actions/runners/registration-token --jq .token)
 ssh "$CI_MAC" "RUNNER_TOKEN=$TOKEN ~/ci-runner/consultancy/start.sh"
 ssh "$CI_MAC" 'cp ~/ci-runner/consultancy/dev.consultancy.ci-runner.plist ~/Library/LaunchAgents/ && launchctl load ~/Library/LaunchAgents/dev.consultancy.ci-runner.plist'
 gh api repos/MuratAkkus0/consultancy-management-console/actions/runners --jq '.runners[] | {name, status}'
-# The hook is mounted read-only and configured in the runner:
-ssh "$CI_MAC" 'DOCKER_CONTEXT=colima-ci docker compose -f ~/ci-runner/consultancy/docker-compose.yml exec -T runner sh -c "printenv ACTIONS_RUNNER_HOOK_JOB_STARTED && test -r /opt/runner-hooks/job-started-hook.sh && ! test -w /opt/runner-hooks/job-started-hook.sh && echo hook-ok"'
+# The hook is configured, a root-owned regular file the runner user cannot
+# write, and byte-identical to the stack's job-started-hook.sh (sha256).
+# Must print hook-ok; anything else (hook-NOT-ok: ...) means C1 is not active.
+ssh "$CI_MAC" '~/ci-runner/consultancy/check-hook.sh'
 gh variable set CI_RUNNER --repo MuratAkkus0/consultancy-management-console --body '["self-hosted","consultancy-ci"]'
 ```
 
@@ -107,9 +115,12 @@ Before setting `CI_RUNNER`, make sure the fork PR approval policy (see
 "Which runner a job uses") is set.
 
 To update an existing install (for example a new version of the hook):
-`rsync` the directory again and run `~/ci-runner/consultancy/start.sh`;
-`docker compose up -d` recreates the runner when its configuration changed.
-Then rerun the `hook-ok` check above.
+`rsync` the directory again and run `~/ci-runner/consultancy/start.sh`. The
+hook is part of the runner image, so a new version takes effect only after a
+rebuild; `start.sh` runs `docker compose up -d --build`, which rebuilds the
+image and recreates the runner. Then rerun `check-hook.sh` above; an outdated
+image fails its sha256 comparison. A rebuild of `studio-ci-runner` by the
+`studio-ci` stack reaches this runner only on its next `start.sh`.
 
 The token is valid for one hour and is needed only on the first start; the
 registration stays in the stack's `config` volume. Never paste the token into
