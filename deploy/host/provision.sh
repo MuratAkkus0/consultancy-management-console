@@ -458,7 +458,7 @@ if [ -n "$CHANGED" ]; then
   systemctl daemon-reload
   systemctl restart systemd-logind
 fi
-if ! findmnt -no OPTIONS /proc | grep -qE 'hidepid=(invisible|2)'; then
+if ! grep -qE 'hidepid=(invisible|2)' <<< "$(findmnt -no OPTIONS /proc)"; then
   mount -o "remount,hidepid=invisible,gid=$PROC_GROUP" /proc
   say "remounted /proc with hidepid=invisible"
 fi

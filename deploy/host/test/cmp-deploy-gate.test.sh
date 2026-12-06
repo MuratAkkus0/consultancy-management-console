@@ -141,7 +141,7 @@ expect_reject() {
     fail "$name: the apply step was started"
     return
   fi
-  if ! tail -n 1 "$FAKE_JOURNAL" | grep -q "result=rejected:$4\$"; then
+  if ! grep -q "result=rejected:$4\$" <<< "$(tail -n 1 "$FAKE_JOURNAL")"; then
     fail "$name: journal says '$(tail -n 1 "$FAKE_JOURNAL")', expected result=rejected:$4"
     return
   fi
@@ -319,6 +319,32 @@ T="$(new_tree symedge)"
 ln -s ../.. "$T/dist/edge"
 signed_bundle symedge "$T" deploy dist
 expect_reject "symlink one level above the release root ('dist/../..')" "$CMD2" "$WORK/symedge.tar" symlink-outside
+
+# A chain of symlinks that each look inside the release, but together point
+# above it ("d/l -> .." resolves to the root, "d/l/l2 -> .." to its parent),
+# and a member written through them.
+T="$(new_tree chain)"
+mkdir -p "$T/d"
+ln -s .. "$T/d/l"
+mkdir -p "$WORK/chain-build/d/l"
+ln -s .. "$WORK/chain-build/d/l/l2"
+mkdir -p "$WORK/chain-build/d/l/l2x" && echo evil > "$WORK/chain-build/d/l/l2x/x"
+# Built member by member so tar stores the paths as given.
+tar -cPf "$WORK/chain.tar" -C "$T" deploy dist d/l
+tar -rPf "$WORK/chain.tar" -C "$WORK/chain-build" d/l/l2
+tar -rPf "$WORK/chain.tar" -C "$WORK/chain-build" --transform 's,^d/l/l2x,d/l/l2,' d/l/l2x/x
+gzip -c "$WORK/chain.tar" > "$WORK/chain.tgz"
+make_envelope "$WORK/chain.env.tar" pilot backend "$SHA2" "$P_WEB" "$P_API" "$WORK/chain.tgz" pilot
+expect_reject "symlink chain resolving above the release, file written through it" "$CMD2" "$WORK/chain.env.tar" path-through-symlink
+
+T="$(new_tree through)"
+ln -s dist "$T/alias"
+mkdir -p "$WORK/through-build/alias" && echo x > "$WORK/through-build/alias/extra.js"
+tar -cPf "$WORK/through.tar" -C "$T" deploy dist alias
+tar -rPf "$WORK/through.tar" -C "$WORK/through-build" alias/extra.js
+gzip -c "$WORK/through.tar" > "$WORK/through.tgz"
+make_envelope "$WORK/through.env.tar" pilot backend "$SHA2" "$P_WEB" "$P_API" "$WORK/through.tgz" pilot
+expect_reject "member written through an inside symlink" "$CMD2" "$WORK/through.env.tar" path-through-symlink
 
 T="$(new_tree hard)"
 ln "$T/dist/server.js" "$T/dist/hard.js"

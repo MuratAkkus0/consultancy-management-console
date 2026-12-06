@@ -76,7 +76,7 @@ check_invalid "over-long line" "$GOOD_PILOT$(head -c 2000 /dev/zero | tr '\0' ' 
 
 # Only the first line is ever considered.
 put pilot "$(printf '%s\n%s' "$GOOD_PILOT" "SECRET=leak")"
-if run_health | grep -q leak; then
+if grep -q leak <<< "$(run_health)"; then
   fail "a second line in the status file was printed"
 else
   pass "a second line in the status file is never printed"

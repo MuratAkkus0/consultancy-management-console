@@ -193,7 +193,7 @@ normalise() {
 # symlink that stays inside the tree. No absolute path, no ".." component, no
 # hard link, device, FIFO, or name with an escaped (non-printable) character.
 check_bundle_paths() {
-  local bundle="$1" names line type rest name target dir
+  local bundle="$1" names line type rest name target dir links=()
   names="$(tar -tzf "$bundle" 2>/dev/null)" || reject "release bundle is not a readable tar.gz" bad-bundle
   [ -n "$names" ] || reject "release bundle is empty" bad-bundle
   while IFS= read -r name; do
@@ -222,11 +222,28 @@ check_bundle_paths() {
         esac
         dir="$(dirname "$name")"
         normalise "$dir/$target" > /dev/null || reject "symlink pointing outside the release" symlink-outside
+        links+=("$(normalise "$name")")
         ;;
       h) reject "hard link in the release" hardlink ;;
       *) reject "special file (type '$type') in the release" special-file ;;
     esac
   done < <(tar -tvzf "$bundle" 2>/dev/null)
+
+  # No member may lie below a symlink of the same release. The check above is
+  # lexical, so a chain like "d/l -> .." then "d/l/l2 -> .." looks inside but
+  # resolves above the release root, and tar would write "d/l/l2/x" through
+  # it before any later check could run.
+  if [ "${#links[@]}" -gt 0 ]; then
+    local link path
+    while IFS= read -r name; do
+      path="$(normalise "$name")" || reject "'..' in a path of the release" path-traversal
+      for link in "${links[@]}"; do
+        case "$path" in
+          "$link"/*) reject "a path of the release runs through a symlink" path-through-symlink ;;
+        esac
+      done
+    done <<< "$names"
+  fi
 }
 
 # Verifies the envelope in $WORK and unpacks payload into $WORK/payload/.
@@ -372,7 +389,9 @@ run_apply() {
     backend) script="$release_dir/deploy/remote-release.sh" ;;
     frontend) script="$release_dir/.deploy/remote-release.sh" ;;
   esac
-  [ -f "$script" ] && [ ! -L "$script" ] || reject "the release has no deploy script ($script)" no-script
+  if [ ! -f "$script" ] || [ -L "$script" ]; then
+    reject "the release has no deploy script ($script)" no-script
+  fi
 
   rm -rf "$WORK"
   WORK=""

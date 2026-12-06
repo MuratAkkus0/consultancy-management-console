@@ -116,7 +116,7 @@ docker compose --project-directory "$INFRA_DIR" -f "$INFRA_DIR/compose.yaml" \
 
 # Published on loopback only, never on a public interface.
 for port in "$PG_PORT" "$VALKEY_PORT"; do
-  if ss -ltnH "( sport = :$port )" | awk '{print $4}' | grep -qv '^127\.0\.0\.1:'; then
+  if grep -qv '^127\.0\.0\.1:' < <(ss -ltnH "( sport = :$port )" | awk '{print $4}'); then
     echo "Port $port is listening on a non-loopback address. Stopping the stack." >&2
     docker compose --project-directory "$INFRA_DIR" -f "$INFRA_DIR/compose.yaml" \
       --env-file "$INFRA_DIR/.env" stop
