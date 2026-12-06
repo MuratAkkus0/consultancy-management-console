@@ -1,6 +1,8 @@
 # The runner image of this stack (docker-compose.yml, AKK-557): the studio-ci
 # runner image (built by ~/ci-runner/stack in the same Colima VM) plus the fork
-# guard, root-owned and 0555, so the runner user (uid 1001) cannot change it.
+# guard, root-owned and 0555, outside _work: the job's checkout cannot change it.
+# A job that already runs can (sudo, privileged dind); see the runbook's
+# "Trust model".
 # Baked in, not bind-mounted: the Colima VM mounts no Mac directory (AKK-555 D2).
 # Classic-builder compatible (the CI Mac has no buildx): no COPY --chmod.
 FROM studio-ci-runner:latest

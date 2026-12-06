@@ -40,8 +40,14 @@ The real controls are:
    and fails the job before any step unless the event is `push`,
    `workflow_dispatch`, or a `pull_request` whose head repository is this
    repository. It is baked into the runner image (root-owned, mode 0555,
-   outside `_work`), never taken from the job's checkout, so a workflow cannot
-   change it. It is not bind-mounted: the Docker daemon resolves bind-mount
+   outside `_work`), never taken from the job's checkout, so the job's
+   checkout and workflow file cannot change it. It does **not** hold against a
+   job that already runs: such a job (trusted code, see "Trust model") can
+   disable it via passwordless `sudo` in the runner image, the runner-owned
+   runner install (`/home/runner/bin`) or the privileged dind, and the change
+   survives into later jobs because the runner is not ephemeral. So C1 keeps
+   untrusted fork PRs off an untampered runner; after anything suspicious, use
+   the incident reset below. It is not bind-mounted: the Docker daemon resolves bind-mount
    sources inside the Colima VM, which mounts no Mac directory (AKK-555 D2), so
    Docker would silently mount an empty directory instead. The image build
    context is uploaded from the Mac by the docker CLI, so baking works.
@@ -104,7 +110,7 @@ TOKEN=$(gh api -X POST repos/MuratAkkus0/consultancy-management-console/actions/
 ssh "$CI_MAC" "RUNNER_TOKEN=$TOKEN ~/ci-runner/consultancy/start.sh"
 ssh "$CI_MAC" 'cp ~/ci-runner/consultancy/dev.consultancy.ci-runner.plist ~/Library/LaunchAgents/ && launchctl load ~/Library/LaunchAgents/dev.consultancy.ci-runner.plist'
 gh api repos/MuratAkkus0/consultancy-management-console/actions/runners --jq '.runners[] | {name, status}'
-# The hook is configured, a root-owned regular file the runner user cannot
+# The hook is configured, a root-owned regular file not writable by the runner user,
 # write, and byte-identical to the stack's job-started-hook.sh (sha256).
 # Must print hook-ok; anything else (hook-NOT-ok: ...) means C1 is not active.
 ssh "$CI_MAC" '~/ci-runner/consultancy/check-hook.sh'
