@@ -47,13 +47,12 @@ services:
     # directory (only an empty read-only one, AKK-555 D2). Docker would mount an
     # empty root-owned directory in place of the hook and the guard would silently
     # be off. The build context, unlike a bind mount, is uploaded by the docker CLI
-    # from the Mac. .dockerignore keeps it to the hook alone. A new hook version
+    # from the Mac. .dockerignore keeps it to the Dockerfile and the hook. A new hook version
     # takes effect only after a rebuild (start.sh runs "up -d --build").
+    # Dockerfile in this directory; it must build with the classic builder (the
+    # CI Mac has no buildx, so no dockerfile_inline and no COPY --chmod).
     build:
       context: .
-      dockerfile_inline: |
-        FROM studio-ci-runner:latest
-        COPY --chown=0:0 --chmod=0555 job-started-hook.sh /opt/runner-hooks/job-started-hook.sh
     image: consultancy-ci-runner:local
     pull_policy: build
     restart: unless-stopped

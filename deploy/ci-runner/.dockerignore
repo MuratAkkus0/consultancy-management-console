@@ -1,4 +1,5 @@
-# The runner image build context (docker-compose.yml) needs only the fork guard.
+# The runner image build context (docker-compose.yml) needs only its Dockerfile and the fork guard.
 # Keep everything else, e.g. a local .env, out of the upload.
 *
+!Dockerfile
 !job-started-hook.sh
