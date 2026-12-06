@@ -1,0 +1,11 @@
+# systemd USER unit for cmp_<inst>. Installed by deploy/remote-release.sh.
+[Unit]
+Description=Operator health snapshot every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

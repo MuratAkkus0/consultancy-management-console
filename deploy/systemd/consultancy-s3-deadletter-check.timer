@@ -1,4 +1,4 @@
-# systemd USER unit for otto_agent. Enabled by deploy/remote-release.sh once a
+# systemd USER unit for the installation user cmp_<inst>. Enabled by deploy/remote-release.sh once a
 # release is live and healthy.
 [Unit]
 Description=Hourly dead-letter check of the S3 deletion queue

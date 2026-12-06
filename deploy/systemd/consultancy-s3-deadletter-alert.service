@@ -1,4 +1,4 @@
-# systemd USER unit for otto_agent. Installed by deploy/remote-release.sh.
+# systemd USER unit for the installation user cmp_<inst>. Installed by deploy/remote-release.sh.
 [Unit]
 Description=Record that the S3 deletion dead-letter check failed
 

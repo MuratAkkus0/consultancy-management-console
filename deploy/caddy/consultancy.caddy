@@ -1,15 +1,35 @@
 # Template. deploy/remote-release.sh renders it and installs it as
-# /etc/caddy/sites/otto/consultancy.caddy (imported by the main Caddyfile):
-#   __WEB_HOST__  the web app host   (GitHub variable PUBLIC_WEB_HOST)
-#   __API_HOST__  the API host       (GitHub variable PUBLIC_API_HOST)
-#   __APP_PORT__  the backend port   (APP_PORT in shared/.env, default 3001)
+# /etc/caddy/sites/<inst>/consultancy.caddy (imported by the main Caddyfile
+# with 'import sites/*/*.caddy'). All values come from the installation's
+# root-owned conf, /etc/cmp/installations/<inst>.conf (deploy/host/provision.sh):
+#   __WEB_HOST__  the web app host   (WEB_HOST)
+#   __API_HOST__  the API host       (API_HOST)
+#   __APP_PORT__  the backend port   (APP_PORT)
+#   __WEB_PORT__  the frontend port  (FRONTEND_PORT)
+#   __MAX_BODY__  request body limit (MAX_BODY, default 2MB)
 # Do not edit the installed copy by hand; the next deploy overwrites it.
 #
+# Shared Caddy, several installations (AKK-543, Aegis F6.2):
+# - No access log. There is deliberately no 'log' directive in this file, and
+#   the main Caddyfile has none either; Caddy writes no access log without
+#   one. Request paths and client IPs of one installation's users must not end
+#   up in a log another party can read.
+# - Per-site TLS keys: each host gets its own certificate and key from ACME
+#   (no wildcard, no shared 'tls <cert> <key>' file). They are kept in Caddy's
+#   storage, readable by the caddy user only (provision.sh sets it to 0700).
+# - Per-site upload limit: request_body below. Documents go straight to S3
+#   with a presigned POST, so neither host needs a large body; the largest
+#   API body is the 1 MB site-content JSON (src/modules/site_content).
+#
 # Upstreams are loopback only (docs/runbooks/vps-deploy.md):
-#   127.0.0.1:APP_PORT  backend   (consultancy-backend.service, default 3001)
-#   127.0.0.1:3010      frontend  (consultancy-frontend.service, PORT)
+#   127.0.0.1:APP_PORT       backend   (consultancy-backend.service)
+#   127.0.0.1:FRONTEND_PORT  frontend  (consultancy-frontend.service, PORT)
 
 __WEB_HOST__ {
+	request_body {
+		max_size __MAX_BODY__
+	}
+
 	# The session cookie lives on the web host, so the socket handshake has to
 	# leave from that origin too (see the frontend's hooks/useSocket.ts). Send
 	# it straight to the backend: Next.js rewrites cannot carry a WebSocket.
@@ -18,7 +38,7 @@ __WEB_HOST__ {
 	}
 
 	handle {
-		reverse_proxy 127.0.0.1:3010
+		reverse_proxy 127.0.0.1:__WEB_PORT__
 	}
 
 	handle_errors {
@@ -27,6 +47,10 @@ __WEB_HOST__ {
 }
 
 __API_HOST__ {
+	request_body {
+		max_size __MAX_BODY__
+	}
+
 	reverse_proxy 127.0.0.1:__APP_PORT__
 
 	handle_errors {

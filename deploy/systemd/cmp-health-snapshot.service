@@ -1,0 +1,14 @@
+# systemd USER unit for cmp_<inst>. Installed by deploy/remote-release.sh.
+# Writes /var/lib/cmp-health/<inst>/status.json (fixed schema, no content data)
+# for the operator status key (deploy/host/cmp-health). AKK-543, F5.
+[Unit]
+Description=Write the operator health snapshot (counts and states only)
+
+[Service]
+Type=oneshot
+# Follows 'current', so a deploy or rollback switches the snapshot script too.
+# It reads no env file: only unit states, file names, sizes and timestamps.
+ExecStart=/bin/bash %h/apps/consultancy-backend/current/deploy/health-snapshot.sh
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+NoNewPrivileges=true
+TimeoutStartSec=1min

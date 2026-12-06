@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 #
-# Runs ON THE VPS as the deploy user (otto_agent), rootless. Streamed via:
-#   ssh vps 'bash -s' -- <sha> <web-host> <api-host> < this-file
+# Runs ON THE VPS as the installation user cmp_<inst>, rootless (AKK-543).
+# Started by the deploy gate (deploy/host/cmp-deploy-gate, apply step) from the
+# signed release it just unpacked:
+#   CMP_INSTALLATION=<inst> CMP_CONF=/etc/cmp/installations/<inst>.conf \
+#     bash <release>/deploy/remote-release.sh <sha> <web-host> <api-host>
 #
 # The app runs as a systemd USER service (linger is on), Postgres and Valkey in
-# the same user's rootless Docker (deploy/infra). The only privileged command
-# is 'sudo -n systemctl reload caddy'. Runbook: docs/runbooks/vps-deploy.md
+# the same user's rootless Docker (deploy/infra). Ports, host names and the
+# Caddy directory come from the root-owned installation conf, written by
+# deploy/host/provision.sh. The only privileged command is
+# 'sudo -n /usr/bin/systemctl reload caddy'. Runbook: docs/runbooks/vps-deploy.md
 #
 # NEVER use 'set -x' here: the trace would leak env values into the Actions log.
 set -euo pipefail
@@ -31,8 +36,11 @@ USER_UNITS=(
   consultancy-s3-deadletter-check.service
   consultancy-s3-deadletter-check.timer
   consultancy-s3-deadletter-alert.service
+  cmp-health-snapshot.service
+  cmp-health-snapshot.timer
 )
 DEADLETTER_TIMER="consultancy-s3-deadletter-check.timer"
+HEALTH_TIMER="cmp-health-snapshot.timer"
 BACKUP_SERVICE="consultancy-backup.service"
 INFRA_CONTAINERS=(consultancy-postgres consultancy-valkey)
 KEEP_RELEASES=5
@@ -45,16 +53,48 @@ export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export DOCKER_HOST="${DOCKER_HOST:-unix://$XDG_RUNTIME_DIR/docker.sock}"
 export PATH="$HOME/.local/bin:$PATH"
 
+# --- installation ------------------------------------------------------------
+# The root-owned conf of this installation (deploy/host/provision.sh), read as
+# data. It is the single source for the ports, the host allowlist and the
+# Caddy directory; this script cannot change it.
+INST="${CMP_INSTALLATION:?"CMP_INSTALLATION is not set: deploys go through cmp-deploy-gate (docs/runbooks/vps-deploy.md)"}"
+CONF="${CMP_CONF:-/etc/cmp/installations/$INST.conf}"
+if [[ ! "$INST" =~ ^[a-z][a-z0-9]{0,15}$ ]] || [ ! -r "$CONF" ]; then
+  echo "Installation '$INST' has no readable conf at $CONF." >&2
+  exit 1
+fi
+conf_get() { sed -n "s/^$1=//p" "$CONF" | tail -n 1; }
+if [ "$(conf_get CMP_USER)" != "$(id -un)" ]; then
+  echo "This deploy must run as $(conf_get CMP_USER), not $(id -un)." >&2
+  exit 1
+fi
+is_port() { [[ "$1" =~ ^[0-9]{4,5}$ ]] && [ "$1" -ge 1024 ] && [ "$1" -le 65535 ]; }
+
 # Caddy fronts the app, so a direct port check only proves half the path.
-# Both come from APP_PORT in shared/.env once it is known to exist (below).
-APP_PORT=""
-HEALTH_URL=""
+APP_PORT="$(conf_get APP_PORT)"
+WEB_PORT="$(conf_get FRONTEND_PORT)"
+MAX_BODY="$(conf_get MAX_BODY)"
+MAX_BODY="${MAX_BODY:-2MB}"
+CADDY_DIR="$(conf_get CADDY_DIR)"
+if ! is_port "$APP_PORT" || ! is_port "$WEB_PORT"; then
+  echo "APP_PORT / FRONTEND_PORT in $CONF are not port numbers >= 1024." >&2
+  exit 1
+fi
+if [[ ! "$MAX_BODY" =~ ^[0-9]{1,4}(KB|MB)$ ]]; then
+  echo "MAX_BODY in $CONF must look like 2MB or 512KB." >&2
+  exit 1
+fi
+if [ "$CADDY_DIR" != "/etc/caddy/sites/$INST" ]; then
+  echo "CADDY_DIR in $CONF must be /etc/caddy/sites/$INST." >&2
+  exit 1
+fi
+HEALTH_URL="http://127.0.0.1:$APP_PORT/health"
 
 # This repo owns exactly this one site file, holding both hosts of the
 # installation. The frontend repo deploys no Caddy config.
 CADDY_TEMPLATE="$RELEASE_DIR/deploy/caddy/consultancy.caddy"
 CADDY_SRC=""
-CADDY_DEST="/etc/caddy/sites/otto/consultancy.caddy"
+CADDY_DEST="$CADDY_DIR/consultancy.caddy"
 CADDY_BACKUP=""
 # Set once update_caddy has written CADDY_DEST; restore_caddy undoes only that.
 CADDY_CHANGED=""
@@ -90,6 +130,12 @@ done
 
 if [ "$WEB_HOST" = "$API_HOST" ]; then
   echo "PUBLIC_WEB_HOST and PUBLIC_API_HOST must differ." >&2
+  exit 1
+fi
+
+# The gate already checked this; repeated so the script is safe on its own.
+if [ "$WEB_HOST" != "$(conf_get WEB_HOST)" ] || [ "$API_HOST" != "$(conf_get API_HOST)" ]; then
+  echo "The host names are not the ones allowed for installation $INST ($CONF)." >&2
   exit 1
 fi
 
@@ -145,8 +191,9 @@ reload_caddy() {
     echo "$out" | tail -20 >&2
     return 1
   }
-  # -n: fail instead of hanging on a password prompt.
-  sudo -n systemctl reload caddy
+  # -n: fail instead of hanging on a password prompt. The exact command of the
+  # installation's sudoers line (deploy/host/provision.sh).
+  sudo -n /usr/bin/systemctl reload caddy
   echo "Caddy reloaded."
 }
 
@@ -157,10 +204,11 @@ render_caddy() {
   fi
 
   CADDY_SRC="$(mktemp)" || return 1
-  # Both hosts passed is_hostname and APP_PORT is digits only, so none of them
-  # holds a sed metacharacter.
+  # Both hosts passed is_hostname, the ports are digits only and MAX_BODY is
+  # digits plus KB/MB, so none of them holds a sed metacharacter.
   sed -e "s/__WEB_HOST__/$WEB_HOST/g" -e "s/__API_HOST__/$API_HOST/g" \
-    -e "s/__APP_PORT__/$APP_PORT/g" \
+    -e "s/__APP_PORT__/$APP_PORT/g" -e "s/__WEB_PORT__/$WEB_PORT/g" \
+    -e "s/__MAX_BODY__/$MAX_BODY/g" \
     "$CADDY_TEMPLATE" > "$CADDY_SRC" || return 1
 
   if grep -q '__[A-Z_]*__' "$CADDY_SRC"; then
@@ -172,8 +220,9 @@ render_caddy() {
 update_caddy() {
   render_caddy || return 1
 
-  # /etc/caddy/sites/otto is group-writable for otto_agent, so the first deploy
-  # creates the file itself; the main Caddyfile already imports sites/otto/*.caddy.
+  # /etc/caddy/sites/<inst> is writable for this installation's group only
+  # (provision.sh), so the first deploy creates the file itself; the main
+  # Caddyfile imports sites/*/*.caddy.
   if [ -f "$CADDY_DEST" ] && cmp -s "$CADDY_SRC" "$CADDY_DEST"; then
     echo "Caddy config unchanged."
     return 0
@@ -338,21 +387,24 @@ if [ ! -f "$SHARED_DIR/.env" ]; then
   exit 1
 fi
 
-# The port the backend listens on, read as data (not sourced) from the same
-# .env the service loads; the app's own default is 3001 (src/config/env.ts).
+# The backend port comes from the conf; install.sh writes it into app.env,
+# which the units load last, so it wins. An APP_PORT in the uploaded .env that
+# says otherwise is a configuration error, not something to guess about.
 # Quotes and a trailing CR are stripped the way systemd's EnvironmentFile does.
-APP_PORT="$(sed -n 's/^APP_PORT=//p' "$SHARED_DIR/.env" | tail -n 1 | tr -d "\"'\r ")"
-APP_PORT="${APP_PORT:-3001}"
-if [[ ! "$APP_PORT" =~ ^[0-9]{4,5}$ ]] || [ "$APP_PORT" -gt 65535 ]; then
-  echo "APP_PORT in $SHARED_DIR/.env is not a port number >= 1024." >&2
+env_port="$(sed -n 's/^APP_PORT=//p' "$SHARED_DIR/.env" | tail -n 1 | tr -d "\"'\r ")"
+if [ -n "$env_port" ] && [ "$env_port" != "$APP_PORT" ]; then
+  echo "APP_PORT in VPS_ENV_FILE ($env_port) differs from the installation's port in $CONF; remove it from the secret." >&2
   exit 1
 fi
-HEALTH_URL="http://127.0.0.1:$APP_PORT/health"
-echo "Backend port: $APP_PORT"
+echo "Installation: $INST, backend port: $APP_PORT, frontend port: $WEB_PORT"
 
 # Everything below needs the database stack from deploy/infra/install.sh.
 if [ ! -s "$INFRA_ENV" ]; then
   echo "$INFRA_ENV not found: run deploy/infra/install.sh first." >&2
+  exit 1
+fi
+if [ "$(sed -n 's/^APP_PORT=//p' "$INFRA_ENV" | tail -n 1)" != "$APP_PORT" ]; then
+  echo "$INFRA_ENV does not carry APP_PORT=$APP_PORT: re-run deploy/infra/install.sh." >&2
   exit 1
 fi
 
@@ -444,6 +496,10 @@ fi
 # Enabled only once a release that contains the check is live and healthy.
 systemctl --user enable --now "$DEADLETTER_TIMER" >/dev/null
 echo "Dead-letter check timer enabled."
+# The operator status file (fixed schema, no content data). One run now, so
+# it reflects this release; a failure here never fails the deploy.
+systemctl --user enable --now "$HEALTH_TIMER" >/dev/null
+systemctl --user start cmp-health-snapshot.service || echo "WARNING: health snapshot failed; see journalctl --user -u cmp-health-snapshot.service" >&2
 
 prune_releases
 echo "Deployment successful."

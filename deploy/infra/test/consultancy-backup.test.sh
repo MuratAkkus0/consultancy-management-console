@@ -183,7 +183,33 @@ else
   echo "skip - unreadable ledger (running as root)"
 fi
 
-# --- 5. no secret in the output ----------------------------------------------
+# --- 5. a bucket that is not the installation's own is refused (AKK-543) ----
+# The conf of the installation names prod-bucket-test; this home's
+# backup-s3.env points at another bucket. Nothing may be uploaded.
+WRONG="$(make_home wrong pilot-bucket-test)"
+printf 'CMP_USER=cmp_prod\nS3_BUCKET=prod-bucket-test\n' > "$WORK/prod.conf"
+mkdir -p "$WORK/s3-wrong"
+if HOME="$WRONG" FAKE_S3="$WORK/s3-wrong" CONSULTANCY_BACKUP_CONF="$WORK/prod.conf" PATH="$WORK/bin:$PATH" \
+  bash "$SCRIPT" > "$WORK/s3-wrong/out.log" 2>&1; then
+  fail "foreign bucket: the run succeeded"
+elif [ -s "$WORK/s3-wrong/requests.log" ]; then
+  fail "foreign bucket: S3 was contacted: $(cat "$WORK/s3-wrong/requests.log")"
+elif grep -q "not this installation's bucket" "$WORK/s3-wrong/out.log"; then
+  pass "foreign bucket: refused before any S3 request"
+else
+  fail "foreign bucket: unexpected output: $(cat "$WORK/s3-wrong/out.log")"
+fi
+# The matching conf lets the same run through.
+printf 'CMP_USER=cmp_pilot\nS3_BUCKET=pilot-bucket-test\n' > "$WORK/pilot.conf"
+mkdir -p "$WORK/s3-right"
+if HOME="$WRONG" FAKE_S3="$WORK/s3-right" CONSULTANCY_BACKUP_CONF="$WORK/pilot.conf" PATH="$WORK/bin:$PATH" \
+  bash "$SCRIPT" > "$WORK/s3-right/out.log" 2>&1; then
+  pass "own bucket named in the conf: run succeeds"
+else
+  fail "own bucket named in the conf: run failed: $(cat "$WORK/s3-right/out.log")"
+fi
+
+# --- 6. no secret in the output ----------------------------------------------
 if grep -rq 'fake-secret-for-tests\|AKIAFAKEFAKEFAKE0000' "$WORK"/s3-*/out.log; then
   fail "the S3 credentials appear in the output"
 else

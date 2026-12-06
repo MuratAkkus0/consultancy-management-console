@@ -3,46 +3,67 @@ name: Deploy to VPS
 on:
   workflow_dispatch:
     inputs:
+      installation:
+        description: "Installation to deploy to (= GitHub environment)"
+        required: true
+        type: choice
+        options:
+          - production
+          - pilot
       ref:
         description: "Branch, tag or commit SHA to deploy"
         required: false
         default: master
 
-# Never let two deploys touch the release directory at the same time.
+# One deploy per installation at a time (AKK-543): production and the pilot
+# may deploy in parallel, two deploys of the same installation never.
 # cancel-in-progress stays false: killing a deploy mid-flight can leave the
 # symlink pointing at a half-installed release.
 concurrency:
-  group: deploy-vps
+  group: deploy-vps-${{ inputs.installation }}
   cancel-in-progress: false
+
+# Least privilege for the GITHUB_TOKEN.
+permissions:
+  contents: read
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Every variable and secret below comes from this GitHub environment
+    # (AKK-543, F5): production / pilot, each with Murat as required reviewer.
+    # The signing key and VPS_ENV_FILE exist only there, so a job without his
+    # approval cannot read them. Repository-level copies must be deleted
+    # (docs/runbooks/vps-deploy.md, "GitHub settings").
+    environment: ${{ inputs.installation }}
 
-    # Public host names of this installation (repository variables, not
-    # secrets). remote-release.sh renders them into the Caddy site file and
-    # health-checks the API host.
     env:
+      # The host-side name of the installation: production -> prod.
+      INST: ${{ inputs.installation == 'production' && 'prod' || inputs.installation }}
+      # Public host names of this installation (environment variables, not
+      # secrets). They must be the ones in the installation's root-owned conf
+      # on the host; the deploy gate rejects any other.
       WEB_HOST: ${{ vars.PUBLIC_WEB_HOST }}
       API_HOST: ${{ vars.PUBLIC_API_HOST }}
-      # Relative to the deploy user's home (ssh starts there). Must match
-      # APP_ROOT in deploy/remote-release.sh; see docs/runbooks/vps-deploy.md.
-      APP_ROOT: apps/consultancy-backend
+      # Set in each environment to prod / pilot. A mismatch means the job did
+      # not get this environment's settings.
+      ENV_INSTALLATION: ${{ vars.CMP_INSTALLATION }}
 
     steps:
       # Fail before anything touches the server.
       - name: Check deploy variables
         run: |
           set -euo pipefail
+          [[ "$INST" =~ ^[a-z][a-z0-9]{0,15}$ ]] || { echo "bad installation name" >&2; exit 1; }
+          test "$ENV_INSTALLATION" = "$INST" || { echo "Environment variable CMP_INSTALLATION is '$ENV_INSTALLATION', expected '$INST': this environment is not set up (docs/runbooks/vps-deploy.md)." >&2; exit 1; }
           test -n "$WEB_HOST" || { echo "PUBLIC_WEB_HOST variable is not set" >&2; exit 1; }
           test -n "$API_HOST" || { echo "PUBLIC_API_HOST variable is not set" >&2; exit 1; }
-          # Same check as is_hostname in deploy/remote-release.sh. It must run
-          # here too: ssh joins its arguments into one string that the remote
-          # shell parses before remote-release.sh can validate anything.
-          re='^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$'
+          # The gate accepts lower-case host names only (same pattern as
+          # deploy/host/cmp-deploy-gate).
+          re='^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'
           for host in "$WEB_HOST" "$API_HOST"; do
-            [[ "$host" =~ $re ]] || { echo "PUBLIC_WEB_HOST / PUBLIC_API_HOST must be bare host names." >&2; exit 1; }
+            [[ "$host" =~ $re ]] || { echo "PUBLIC_WEB_HOST / PUBLIC_API_HOST must be bare, lower-case host names." >&2; exit 1; }
           done
           test "$WEB_HOST" != "$API_HOST" || { echo "PUBLIC_WEB_HOST and PUBLIC_API_HOST must differ." >&2; exit 1; }
 
@@ -106,12 +127,95 @@ jobs:
           tar czf release.tgz dist package.json package-lock.json deploy src/db/migrations scripts/seed-data
           ls -lh release.tgz
 
+      # The env file for ~/apps/consultancy-backend/shared/.env goes inside
+      # the signed payload: the deploy user cannot write into the installation
+      # user's home, and an unsigned env file could change what the app runs.
+      - name: Build environment file
+        env:
+          ENV_FILE: ${{ secrets.VPS_ENV_FILE }}
+          # Outgoing mail (Brevo SMTP relay). Login and key are separate
+          # secrets because VPS_ENV_FILE is one whole-file secret that cannot
+          # be read back and appended to. Host, port, TLS mode and sender are
+          # not secret. SMTP_SECURE=false: port 587 upgrades with STARTTLS.
+          MAIL_SMTP_USER: ${{ secrets.SMTP_USER }}
+          MAIL_SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          MAIL_SMTP_HOST: smtp-relay.brevo.com
+          MAIL_SMTP_PORT: "587"
+          MAIL_SMTP_SECURE: "false"
+          MAIL_SMTP_FROM: no-reply@akkusstudio.com
+        run: |
+          set -euo pipefail
+          test -n "$ENV_FILE" || { echo "VPS_ENV_FILE secret is empty in environment ${{ inputs.installation }}" >&2; exit 1; }
+
+          # The SMTP block is added only when both secrets are set. With one or
+          # both missing the .env is uploaded exactly as before: no SMTP, and
+          # the app boots with email disabled.
+          if [ -n "${MAIL_SMTP_USER:-}" ] && [ -n "${MAIL_SMTP_PASS:-}" ]; then
+            # systemd's EnvironmentFile treats quotes, backslashes and line
+            # breaks specially; a value with any of them would be cut or would
+            # inject extra keys. Only the check result is logged, never a value.
+            safe='^[A-Za-z0-9@._+=/:-]+$'
+            [[ "$MAIL_SMTP_USER" =~ $safe ]] || { echo "SMTP_USER secret contains unsupported characters" >&2; exit 1; }
+            [[ "$MAIL_SMTP_PASS" =~ $safe ]] || { echo "SMTP_PASS secret contains unsupported characters" >&2; exit 1; }
+            # No duplicate keys: drop any SMTP_* lines VPS_ENV_FILE already has,
+            # so this block is the single source for mail settings.
+            smtp_line='^[[:space:]]*(export[[:space:]]+)?SMTP_[A-Z_]*='
+            dropped=$(printf '%s\n' "$ENV_FILE" | grep -cE "$smtp_line" || true)
+            if [ "$dropped" -gt 0 ]; then
+              echo "::notice::Replacing $dropped SMTP_* line(s) from VPS_ENV_FILE with the SMTP secrets block."
+            fi
+            ENV_FILE="$(printf '%s\n' "$ENV_FILE" | grep -vE "$smtp_line" || true)"
+            ENV_FILE="$ENV_FILE
+          SMTP_HOST=$MAIL_SMTP_HOST
+          SMTP_PORT=$MAIL_SMTP_PORT
+          SMTP_SECURE=$MAIL_SMTP_SECURE
+          SMTP_FROM=$MAIL_SMTP_FROM
+          SMTP_USER=$MAIL_SMTP_USER
+          SMTP_PASS=$MAIL_SMTP_PASS"
+            echo "SMTP block added to .env (host $MAIL_SMTP_HOST, port $MAIL_SMTP_PORT)."
+          elif [ -n "${MAIL_SMTP_USER:-}" ] || [ -n "${MAIL_SMTP_PASS:-}" ]; then
+            echo "::warning::Only one of SMTP_USER / SMTP_PASS is set; email stays disabled."
+          else
+            echo "SMTP_USER / SMTP_PASS not set; email stays disabled."
+          fi
+
+          # DATABASE_URL, AWS_REDIS_URL and APP_PORT come from
+          # ~/apps/consultancy-infra/app.env on the server, which overrides
+          # the same keys here. Written with umask 077, removed at the end.
+          mkdir -p "$RUNNER_TEMP/deploy"
+          (umask 077; printf '%s\n' "$ENV_FILE" > "$RUNNER_TEMP/deploy/env")
+
+      # Sign the release with this installation's key (AKK-543, F5): the
+      # payload holds a manifest naming installation, component, sha and both
+      # host names, so the signature covers the whole command. The gate
+      # verifies it with ssh-keygen -Y verify -n cmp-<inst>.
+      - name: Sign release
+        env:
+          SIGNING_KEY: ${{ secrets.DEPLOY_SIGNING_KEY }}
+          SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          set -euo pipefail
+          test -n "$SIGNING_KEY" || { echo "DEPLOY_SIGNING_KEY secret is empty in environment ${{ inputs.installation }}" >&2; exit 1; }
+          D="$RUNNER_TEMP/deploy"
+          (umask 077; printf '%s\n' "$SIGNING_KEY" > "$D/signing_key")
+          ssh-keygen -y -P "" -f "$D/signing_key" > /dev/null 2>&1 || { echo "DEPLOY_SIGNING_KEY is not a usable private key." >&2; exit 1; }
+          printf 'cmp-release v1\ninst=%s\ncomponent=backend\nsha=%s\nweb_host=%s\napi_host=%s\n' \
+            "$INST" "$SHA" "$WEB_HOST" "$API_HOST" > "$D/manifest"
+          cp release.tgz "$D/bundle.tgz"
+          tar -czf "$D/payload.tgz" -C "$D" manifest bundle.tgz env
+          ssh-keygen -q -Y sign -f "$D/signing_key" -n "cmp-$INST" "$D/payload.tgz"
+          tar -cf "$D/envelope.tar" -C "$D" payload.tgz payload.tgz.sig
+          rm -f "$D/signing_key" "$D/env" "$D/bundle.tgz"
+          ls -lh "$D/envelope.tar"
+
       - name: Configure SSH
         env:
           SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_PORT: ${{ vars.VPS_PORT }}
-          VPS_USER: ${{ vars.VPS_USER }}
+          # The deploy key belongs to cmp_deploy, whose only command is the
+          # gate (restrict,command="/usr/local/sbin/cmp-deploy-gate").
+          VPS_USER: ${{ vars.VPS_USER || 'cmp_deploy' }}
           # Optional: the server's known_hosts line(s). Set it to pin the host
           # key; without it the key is trusted on first use via ssh-keyscan.
           VPS_KNOWN_HOSTS: ${{ vars.VPS_KNOWN_HOSTS }}
@@ -159,93 +263,21 @@ jobs:
           fi
           test -s ~/.ssh/known_hosts || { echo "no known host key for the VPS" >&2; exit 1; }
 
-          ssh vps 'echo "ssh reachable as $(whoami)"'
-
-      - name: Upload environment file
-        env:
-          ENV_FILE: ${{ secrets.VPS_ENV_FILE }}
-          # Outgoing mail (Brevo SMTP relay). Login and key are separate repo
-          # secrets because VPS_ENV_FILE is one whole-file secret that cannot
-          # be read back and appended to. Host, port, TLS mode and sender are
-          # not secret. SMTP_SECURE=false: port 587 upgrades with STARTTLS.
-          MAIL_SMTP_USER: ${{ secrets.SMTP_USER }}
-          MAIL_SMTP_PASS: ${{ secrets.SMTP_PASS }}
-          MAIL_SMTP_HOST: smtp-relay.brevo.com
-          MAIL_SMTP_PORT: "587"
-          MAIL_SMTP_SECURE: "false"
-          MAIL_SMTP_FROM: no-reply@akkusstudio.com
-        run: |
-          set -euo pipefail
-          test -n "$ENV_FILE" || { echo "VPS_ENV_FILE secret is empty" >&2; exit 1; }
-
-          # The SMTP block is added only when both secrets are set. With one or
-          # both missing the .env is uploaded exactly as before: no SMTP, and
-          # the app boots with email disabled.
-          if [ -n "${MAIL_SMTP_USER:-}" ] && [ -n "${MAIL_SMTP_PASS:-}" ]; then
-            # systemd's EnvironmentFile treats quotes, backslashes and line
-            # breaks specially; a value with any of them would be cut or would
-            # inject extra keys. Only the check result is logged, never a value.
-            safe='^[A-Za-z0-9@._+=/:-]+$'
-            [[ "$MAIL_SMTP_USER" =~ $safe ]] || { echo "SMTP_USER secret contains unsupported characters" >&2; exit 1; }
-            [[ "$MAIL_SMTP_PASS" =~ $safe ]] || { echo "SMTP_PASS secret contains unsupported characters" >&2; exit 1; }
-            # No duplicate keys: drop any SMTP_* lines VPS_ENV_FILE already has,
-            # so this block is the single source for mail settings.
-            smtp_line='^[[:space:]]*(export[[:space:]]+)?SMTP_[A-Z_]*='
-            dropped=$(printf '%s\n' "$ENV_FILE" | grep -cE "$smtp_line" || true)
-            if [ "$dropped" -gt 0 ]; then
-              echo "::notice::Replacing $dropped SMTP_* line(s) from VPS_ENV_FILE with the SMTP secrets block."
-            fi
-            ENV_FILE="$(printf '%s\n' "$ENV_FILE" | grep -vE "$smtp_line" || true)"
-            ENV_FILE="$ENV_FILE
-          SMTP_HOST=$MAIL_SMTP_HOST
-          SMTP_PORT=$MAIL_SMTP_PORT
-          SMTP_SECURE=$MAIL_SMTP_SECURE
-          SMTP_FROM=$MAIL_SMTP_FROM
-          SMTP_USER=$MAIL_SMTP_USER
-          SMTP_PASS=$MAIL_SMTP_PASS"
-            echo "SMTP block added to .env (host $MAIL_SMTP_HOST, port $MAIL_SMTP_PORT)."
-          elif [ -n "${MAIL_SMTP_USER:-}" ] || [ -n "${MAIL_SMTP_PASS:-}" ]; then
-            echo "::warning::Only one of SMTP_USER / SMTP_PASS is set; email stays disabled."
-          else
-            echo "SMTP_USER / SMTP_PASS not set; email stays disabled."
-          fi
-
-          # Piped through stdin so the value never appears in a command line,
-          # where 'ps' on the runner would expose it. Written to a temp file and
-          # renamed, so a cut connection never leaves a truncated .env behind.
-          # DATABASE_URL and AWS_REDIS_URL come from ~/apps/consultancy-infra/app.env
-          # on the server, which overrides the same keys here.
-          printf '%s\n' "$ENV_FILE" | ssh vps "
-            set -eu
-            umask 077
-            mkdir -p '$APP_ROOT/shared'
-            cat > '$APP_ROOT/shared/.env.tmp'
-            chmod 600 '$APP_ROOT/shared/.env.tmp'
-            mv '$APP_ROOT/shared/.env.tmp' '$APP_ROOT/shared/.env'
-          "
-
-      - name: Upload release bundle
+      # One ssh call: the forced command on the server puts this line into
+      # SSH_ORIGINAL_COMMAND for cmp-deploy-gate, and the signed envelope is
+      # stdin. The gate verifies it, unpacks it as cmp_<inst> and runs that
+      # release's deploy/remote-release.sh (backup, migrations, restart,
+      # Caddy, health checks, rollback).
+      - name: Deploy through the gate
         env:
           SHA: ${{ steps.release.outputs.sha }}
         run: |
           set -euo pipefail
-          scp release.tgz "vps:/tmp/release-$SHA.tgz"
-          ssh vps "
-            set -euo pipefail
-            mkdir -p '$APP_ROOT/releases/$SHA'
-            tar xzf '/tmp/release-$SHA.tgz' -C '$APP_ROOT/releases/$SHA'
-            rm -f '/tmp/release-$SHA.tgz'
-          "
+          # Expanded here on purpose: the server runs no shell on this line,
+          # the gate only parses it (all four values were checked above).
+          # shellcheck disable=SC2029
+          ssh vps "release $INST backend $SHA $WEB_HOST $API_HOST" < "$RUNNER_TEMP/deploy/envelope.tar"
 
-      - name: Activate release
-        env:
-          SHA: ${{ steps.release.outputs.sha }}
-        run: |
-          set -euo pipefail
-          # 'bash -s' streams the script from this repo, so the server never
-          # holds a stale copy of it. The script validates both host names.
-          ssh vps 'bash -s' -- "$SHA" "$WEB_HOST" "$API_HOST" < deploy/remote-release.sh
-
-      - name: Remove SSH credentials
+      - name: Remove credentials
         if: always()
-        run: rm -f ~/.ssh/deploy_key ~/.ssh/config
+        run: rm -rf ~/.ssh/deploy_key ~/.ssh/config "$RUNNER_TEMP/deploy"

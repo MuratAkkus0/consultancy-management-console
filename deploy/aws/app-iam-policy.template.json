@@ -1,0 +1,20 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DocumentsAndInvoicesOfThisInstallationOnly",
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+      "Resource": "arn:aws:s3:::__BUCKET__/private/*"
+    },
+    {
+      "Sid": "ListOwnPrefixSoMissingObjectsAre404",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::__BUCKET__",
+      "Condition": {
+        "StringLike": { "s3:prefix": ["private/*"] }
+      }
+    }
+  ]
+}

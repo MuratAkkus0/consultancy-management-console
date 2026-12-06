@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 #
-# Provisions the consultancy Postgres + Valkey and the daily backup timer.
-# Runs ON THE VPS as otto_agent (no sudo), by hand, once, and again after any
-# change in this folder. Idempotent. Usage, from a copy of this folder:
-#   bash deploy/infra/install.sh
-# docs/runbooks/vps-deploy.md shows how to get the folder onto the host.
+# Provisions the consultancy Postgres + Valkey and the daily backup timer of
+# ONE installation. Runs ON THE VPS as that installation's user cmp_<inst>
+# (no sudo), by hand, once, and again after any change in this folder.
+# Idempotent. Usage, from a copy of this folder (root runs it for the user,
+# who has no SSH key; docs/runbooks/vps-deploy.md):
+#   runuser -u cmp_<inst> -- bash deploy/infra/install.sh
+#
+# Each installation gets its own containers in its own rootless Docker
+# (AKK-543, item 4): never one shared Postgres. The loopback ports come from
+# the root-owned /etc/cmp/installations/<inst>.conf (deploy/host/provision.sh).
 #
 # Not wired into remote-release.sh on purpose: the database outlives every
 # release, so an app deploy must not be able to recreate or reconfigure it.
@@ -18,15 +23,37 @@
 # NEVER use 'set -x' here: the trace would print the passwords.
 set -euo pipefail
 
-[ "$(id -u)" -ne 0 ] || { echo "Run as the deploy user (otto_agent), not root." >&2; exit 1; }
+[ "$(id -u)" -ne 0 ] || { echo "Run as the installation user (cmp_<inst>), not root." >&2; exit 1; }
+
+USER_NAME="$(id -un)"
+INST="${USER_NAME#cmp_}"
+CONF="/etc/cmp/installations/$INST.conf"
+if [ "$INST" = "$USER_NAME" ] || [ ! -r "$CONF" ]; then
+  echo "Run as an installation user cmp_<inst> that has $CONF (deploy/host/provision.sh)." >&2
+  exit 1
+fi
+conf_get() { sed -n "s/^$1=//p" "$CONF" | tail -n 1; }
+if [ "$(conf_get CMP_USER)" != "$USER_NAME" ]; then
+  echo "$CONF belongs to $(conf_get CMP_USER), not $USER_NAME." >&2
+  exit 1
+fi
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
 INFRA_DIR="$HOME/apps/consultancy-infra"
 UNIT_DIR="$HOME/.config/systemd/user"
 export DOCKER_HOST="${DOCKER_HOST:-unix://${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/docker.sock}"
 
-PG_PORT=15432
-VALKEY_PORT=16379
+PG_PORT="$(conf_get PG_PORT)"
+VALKEY_PORT="$(conf_get VALKEY_PORT)"
+APP_PORT="$(conf_get APP_PORT)"
+for port in "$PG_PORT" "$VALKEY_PORT" "$APP_PORT"; do
+  if [[ ! "$port" =~ ^[0-9]{4,5}$ ]] || [ "$port" -lt 1024 ] || [ "$port" -gt 65535 ]; then
+    echo "PG_PORT / VALKEY_PORT / APP_PORT in $CONF must be port numbers >= 1024." >&2
+    exit 1
+  fi
+done
+# compose.yaml publishes these two.
+export PG_PORT VALKEY_PORT
 
 umask 077
 install -d -m 700 "$INFRA_DIR"
@@ -68,12 +95,14 @@ if [ -z "$pg_password" ] || [ -z "$valkey_password" ]; then
   exit 1
 fi
 
-# Rewritten on every run so it always matches .env. The backend units list it
-# after shared/.env, so these two keys win.
+# Rewritten on every run so it always matches .env and the conf. The backend
+# units list it after shared/.env, so these keys win: the database URLs and
+# this installation's backend port.
 tmp_app_env="$(mktemp "$INFRA_DIR/.app.env.XXXXXX")"
 {
   printf 'DATABASE_URL=postgresql://consultancy:%s@127.0.0.1:%s/consultancy\n' "$pg_password" "$PG_PORT"
   printf 'AWS_REDIS_URL=redis://:%s@127.0.0.1:%s\n' "$valkey_password" "$VALKEY_PORT"
+  printf 'APP_PORT=%s\n' "$APP_PORT"
 } > "$tmp_app_env"
 chmod 600 "$tmp_app_env"
 mv "$tmp_app_env" "$INFRA_DIR/app.env"

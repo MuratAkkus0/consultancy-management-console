@@ -1,0 +1,50 @@
+{
+  "Rules": [
+    {
+      "ID": "documents-noncurrent-expire-27d",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": "private/"
+      },
+      "NoncurrentVersionExpiration": {
+        "NoncurrentDays": 27
+      }
+    },
+    {
+      "ID": "db-backups-expire-14d",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": "backups/postgres/"
+      },
+      "Expiration": {
+        "Days": 14
+      },
+      "NoncurrentVersionExpiration": {
+        "NoncurrentDays": 1
+      }
+    },
+    {
+      "ID": "erasure-ledger-expire-30d",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": "ledger/"
+      },
+      "Expiration": {
+        "Days": 30
+      },
+      "NoncurrentVersionExpiration": {
+        "NoncurrentDays": 1
+      }
+    },
+    {
+      "ID": "db-backups-remove-expired-delete-markers",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": ""
+      },
+      "Expiration": {
+        "ExpiredObjectDeleteMarker": true
+      }
+    }
+  ]
+}
