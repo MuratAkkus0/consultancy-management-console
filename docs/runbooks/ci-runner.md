@@ -110,8 +110,8 @@ TOKEN=$(gh api -X POST repos/MuratAkkus0/consultancy-management-console/actions/
 ssh "$CI_MAC" "RUNNER_TOKEN=$TOKEN ~/ci-runner/consultancy/start.sh"
 ssh "$CI_MAC" 'cp ~/ci-runner/consultancy/dev.consultancy.ci-runner.plist ~/Library/LaunchAgents/ && launchctl load ~/Library/LaunchAgents/dev.consultancy.ci-runner.plist'
 gh api repos/MuratAkkus0/consultancy-management-console/actions/runners --jq '.runners[] | {name, status}'
-# The hook is configured, a root-owned regular file not writable by the runner user,
-# write, and byte-identical to the stack's job-started-hook.sh (sha256).
+# The hook is configured, a root-owned regular file not writable by the runner
+# user, and byte-identical to the stack's job-started-hook.sh (sha256).
 # Must print hook-ok; anything else (hook-NOT-ok: ...) means C1 is not active.
 ssh "$CI_MAC" '~/ci-runner/consultancy/check-hook.sh'
 gh variable set CI_RUNNER --repo MuratAkkus0/consultancy-management-console --body '["self-hosted","consultancy-ci"]'
