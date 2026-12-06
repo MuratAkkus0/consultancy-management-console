@@ -36,7 +36,7 @@ mkdir -p /root/cmp-migration && chmod 700 /root/cmp-migration
    for `cmp_deploy`, `VPS_HOST`, `VPS_PORT`, `VPS_KNOWN_HOSTS`, and in the
    frontend repo its `NEXT_PUBLIC_*` variables and `FRONTEND_PORT=3010`. The
    repository-level copies are deleted (`vps-deploy.md`, *GitHub settings*).
-4. The prod IAM policies name only the prod bucket (`deploy/aws/README.md`,
+4. The prod IAM policies name only the prod bucket (`docs/runbooks/aws-installation-bucket.md`,
    *Check*). Record: yes/no per user.
 5. Record (read-only): `free -m`, `df -h`, `sshd -T | grep -Ei '^(passwordauthentication|permitrootlogin)'`,
    unattended upgrades on (`systemctl is-enabled unattended-upgrades`,

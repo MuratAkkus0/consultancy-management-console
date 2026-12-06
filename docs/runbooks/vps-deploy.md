@@ -184,7 +184,7 @@ spend, GitHub settings); the authorisation is recorded on AKK-549.
    `/etc/ssh/cmp_authorized_keys/cmp_deploy` and the operator key(s) into
    `…/cmp_ops`, root:root 0644, each line prefixed as in *Access model*. Re-run
    `provision.sh <inst>` to see the audit pass.
-5. **Bucket and IAM** (Murat, spend): `deploy/aws/README.md`: own bucket (block
+5. **Bucket and IAM** (Murat, spend): `docs/runbooks/aws-installation-bucket.md`: own bucket (block
    public access, SSE-S3, versioning, lifecycle, CORS for this web host only),
    two IAM users whose policies name only this bucket.
 6. **`backup-s3.env`** (root): write
