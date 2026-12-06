@@ -9,8 +9,14 @@
 #
 # The runner shares the network namespace of its dind: job service containers that
 # publish 5432/6379 answer on localhost as on a hosted runner, and no port leaves
-# this stack. The runner talks to dind over a unix socket only; nothing mounts the
-# Mac's files.
+# this stack. The runner talks to dind over a unix socket only. The one file from
+# the Mac it sees is job-started-hook.sh, mounted read-only (see below).
+#
+# Trust model (docs/runbooks/ci-runner.md, "Trust model"): dind is privileged, so a
+# job is effectively root on the Colima VM, which it shares with the studio-ci
+# runner. The runner is not ephemeral. job-started-hook.sh is the runner-side guard
+# that refuses fork pull requests and any event other than push, pull_request and
+# workflow_dispatch.
 name: consultancy-ci
 
 services:
@@ -41,7 +47,12 @@ services:
       RUNNER_LABELS: consultancy-ci
       # Only needed on the first start (a one-hour registration token).
       RUNNER_TOKEN: ${RUNNER_TOKEN:-}
+      # Runs before every job; a non-zero exit fails the job before its steps.
+      ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/runner-hooks/job-started-hook.sh
     volumes:
+      # From this stack directory on the Mac, read-only: a job (whose checkout is
+      # in _work) cannot change the guard that decides whether it may run.
+      - ./job-started-hook.sh:/opt/runner-hooks/job-started-hook.sh:ro
       - work:/home/runner/_work
       - cache:/home/runner/.cache
       - config:/home/runner/config
