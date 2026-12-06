@@ -145,6 +145,11 @@ jobs:
           # The self-hosted runner keeps /etc/hosts between jobs: add once.
           grep -q "app.smoke.test" /etc/hosts || echo "127.0.0.1 app.smoke.test api.smoke.test" | sudo tee -a /etc/hosts
 
+      # Items 1, 4 and H5 query the database with psql. ubuntu-latest ships the
+      # PostgreSQL client; the self-hosted runner image does not (AKK-557).
+      - name: Install the PostgreSQL client if missing
+        run: command -v psql >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client; }
+
       - uses: actions/setup-node@v6
         with:
           node-version: 24.x
