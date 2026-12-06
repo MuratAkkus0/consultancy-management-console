@@ -9,6 +9,7 @@ import {
   pushSubscriptionsTable,
   sessions,
   studentProfilesTable,
+  userConsentsTable,
   users,
 } from "../db/index.js";
 import { and, eq, ne } from "drizzle-orm";
@@ -76,6 +77,10 @@ export const anonymizeUser = async (userId: string, userRole: UserRole) => {
     await tx
       .delete(pushSubscriptionsTable)
       .where(eq(pushSubscriptionsTable.userId, userId));
+    // Intake acknowledgement records (AKK-541) go with the identity.
+    await tx
+      .delete(userConsentsTable)
+      .where(eq(userConsentsTable.userId, userId));
 
     const documents = await tx
       .delete(documentsTable)

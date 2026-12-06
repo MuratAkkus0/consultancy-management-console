@@ -14,6 +14,7 @@ vi.mock("../../lib/auth.js", async () =>
 import { fakeDb } from "../../test/fake-db.js";
 import { ids, signInAs, signOut } from "../../test/auth-session.js";
 import { listen } from "../../test/http.js";
+import { createHash } from "node:crypto";
 
 const { app } = await import("../../app.js");
 const server = listen(app);
@@ -28,7 +29,16 @@ const minimal = {
   targetEducationLevel: "master",
   countryOfResidence: "TR",
   isDataProcessingAccepted: true,
+  privacyNotice: {
+    version: "2026-12-06",
+    locale: "de",
+    url: "https://agentur.example/datenschutz",
+  },
 };
+
+const expectedHash = createHash("sha256")
+  .update("2026-12-06\nde\nhttps://agentur.example/datenschutz")
+  .digest("hex");
 
 const profile = { id: profileId, userId: ids.student, nationality: "TR" };
 
@@ -82,6 +92,30 @@ describe("POST /api/v1/onboarding", () => {
     ],
     ["duplicate country", { targetCountries: [{ countryId }, { countryId }] }],
     ["non-uuid languageId", { languages: [{ languageId: "x", level: "B2" }] }],
+    ["missing privacy-notice acknowledgement", { privacyNotice: undefined }],
+    [
+      "unknown privacy-notice version",
+      { privacyNotice: { ...minimal.privacyNotice, version: "2099-01-01" } },
+    ],
+    [
+      "unknown privacy-notice locale",
+      { privacyNotice: { ...minimal.privacyNotice, locale: "fr" } },
+    ],
+    [
+      "non-https privacy-notice URL",
+      {
+        privacyNotice: {
+          ...minimal.privacyNotice,
+          url: "http://agentur.example/datenschutz",
+        },
+      },
+    ],
+    [
+      "javascript: privacy-notice URL",
+      {
+        privacyNotice: { ...minimal.privacyNotice, url: "javascript:alert(1)" },
+      },
+    ],
   ])("400 on %s", async (_label, over) => {
     signInAs("student");
     const res = await post({ ...minimal, ...over });
@@ -90,7 +124,7 @@ describe("POST /api/v1/onboarding", () => {
     expect(fakeDb.queries).toHaveLength(0);
   });
 
-  it("creates only the profile, for the caller's own id, when no languages/countries are given", async () => {
+  it("creates only the profile and the acknowledgement record, for the caller's own id, when no languages/countries are given", async () => {
     signInAs("student");
     fakeDb.queue([profile]);
 
@@ -98,7 +132,7 @@ describe("POST /api/v1/onboarding", () => {
 
     expect(res.status).toBe(201);
     expect(res.body).toEqual(profile);
-    expect(fakeDb.writes).toHaveLength(1);
+    expect(fakeDb.writes).toHaveLength(2);
     const [insert] = fakeDb.writes;
     expect(insert!.sql).toMatch(/^insert into "student_profiles"/);
     // A userId in the body is stripped; the session user is used.
@@ -107,6 +141,47 @@ describe("POST /api/v1/onboarding", () => {
     expect(insert!.params).toEqual(
       expect.arrayContaining(["TR", "bachelor", "master", true]),
     );
+  });
+
+  it("writes exactly one user_consents row: data_processing, version, content hash, IP/UA left NULL", async () => {
+    signInAs("student");
+    fakeDb.queue([profile]);
+
+    const res = await post(minimal);
+
+    expect(res.status).toBe(201);
+    const consents = fakeDb.find(/^insert into "user_consents"/);
+    expect(consents).toHaveLength(1);
+    const [consent] = consents;
+    // ip_address and user_agent get no value (Postgres NULL).
+    expect(consent!.sql).toMatch(
+      /values \(default, \$1, \$2, \$3, \$4, default, default, default, default\)/,
+    );
+    expect(consent!.params).toEqual([
+      ids.student,
+      "data_processing",
+      "2026-12-06",
+      expectedHash,
+    ]);
+    // The ack fields are not columns of student_profiles.
+    const [profileInsert] = fakeDb.writes;
+    expect(profileInsert!.params).not.toContain(
+      "https://agentur.example/datenschutz",
+    );
+  });
+
+  it("hashes locale and URL into content_hash", async () => {
+    signInAs("student");
+    fakeDb.queue([profile]);
+
+    await post({
+      ...minimal,
+      privacyNotice: { ...minimal.privacyNotice, locale: "tr" },
+    });
+
+    const [consent] = fakeDb.find(/^insert into "user_consents"/);
+    expect(consent!.params[3]).toMatch(/^[0-9a-f]{64}$/);
+    expect(consent!.params[3]).not.toBe(expectedHash);
   });
 
   it("stores the gpa as a string and writes languages and target countries for the new profile", async () => {
@@ -155,7 +230,9 @@ describe("POST /api/v1/onboarding", () => {
     const res = await post(minimal);
 
     expect(res.status).toBe(409);
+    // The profile insert fails first: no acknowledgement record is written.
     expect(fakeDb.writes).toHaveLength(1);
+    expect(fakeDb.find(/user_consents/)).toHaveLength(0);
   });
 
   it("500 when the insert returns no row", async () => {
