@@ -1,0 +1,55 @@
+# The CI runner of this repository on the CI Mac (docs/runbooks/ci-runner.md, AKK-542).
+#
+# On a personal GitHub account a self-hosted runner serves one repository, so the
+# existing runner of content-management-platform (stack in ~/ci-runner/stack) cannot
+# take this repository's jobs. This is a second, separate stack in the same Colima VM:
+# its own runner and its own Docker daemon (dind), so the Postgres/Valkey service
+# containers of this repo's jobs never collide with the other stack's ports or
+# volumes. The runner image is the one the other stack builds (same Dockerfile).
+#
+# The runner shares the network namespace of its dind: job service containers that
+# publish 5432/6379 answer on localhost as on a hosted runner, and no port leaves
+# this stack. The runner talks to dind over a unix socket only; nothing mounts the
+# Mac's files.
+name: consultancy-ci
+
+services:
+  dind:
+    image: docker:29.8.2-dind
+    privileged: true
+    restart: unless-stopped
+    # "dockerd" without the image's default TCP listener; group 123 is the runner
+    # image's docker group.
+    command: ["dockerd", "--host=unix:///var/run/dind/docker.sock", "--group=123"]
+    volumes:
+      - dind-data:/var/lib/docker
+      - dind-socket:/var/run/dind
+      # Same path as in the runner: bind mounts of the checkout resolve in both.
+      - work:/home/runner/_work
+
+  runner:
+    # The Dockerfile and entrypoint of ~/ci-runner/stack (content-management-platform,
+    # deploy/ci-runner). Change the image there, not here.
+    build: ../stack
+    restart: unless-stopped
+    network_mode: service:dind
+    depends_on: [dind]
+    environment:
+      DOCKER_HOST: unix:///var/run/dind/docker.sock
+      RUNNER_URL: https://github.com/MuratAkkus0/consultancy-management-console
+      RUNNER_NAME: ${RUNNER_NAME:-consultancy-ci-m1}
+      RUNNER_LABELS: consultancy-ci
+      # Only needed on the first start (a one-hour registration token).
+      RUNNER_TOKEN: ${RUNNER_TOKEN:-}
+    volumes:
+      - work:/home/runner/_work
+      - cache:/home/runner/.cache
+      - config:/home/runner/config
+      - dind-socket:/var/run/dind
+
+volumes:
+  dind-data:
+  dind-socket:
+  work:
+  cache:
+  config:

@@ -39,9 +39,10 @@ concurrency:
   group: staging-smoke-${{ github.ref }}
   cancel-in-progress: true
 
+# Runner choice: see the CI_RUNNER note in ci.yml (AKK-542).
 jobs:
   smoke:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && '"ubuntu-latest"' || vars.CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 40
 
     services:
@@ -143,7 +144,8 @@ jobs:
           mkdir -p out
           echo "SMOKE_BACKEND_SHA=$(git -C backend rev-parse HEAD)" >> "$GITHUB_ENV"
           echo "SMOKE_FRONTEND_SHA=$(git -C frontend rev-parse HEAD)" >> "$GITHUB_ENV"
-          echo "127.0.0.1 app.smoke.test api.smoke.test" | sudo tee -a /etc/hosts
+          # The self-hosted runner keeps /etc/hosts between jobs: add once.
+          grep -q "app.smoke.test" /etc/hosts || echo "127.0.0.1 app.smoke.test api.smoke.test" | sudo tee -a /etc/hosts
 
       - uses: actions/setup-node@v6
         with:
