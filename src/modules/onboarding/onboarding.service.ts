@@ -4,16 +4,18 @@ import {
   studentLanguagesTable,
   studentProfilesTable,
   studentTargetCountriesTable,
+  userConsentsTable,
 } from "../../db/index.js";
 import type { CreateOnboardingDto } from "./onboarding.types.js";
 import {
   isForeignKeyViolation,
   isUniqueViolation,
 } from "../../lib/service-helpers.js";
+import { privacyNoticeContentHash } from "./privacy-notice.js";
 
 export const onboardingService = {
   create: async (userId: string, data: CreateOnboardingDto) => {
-    const { gpa, languages, targetCountries, ...rest } = data;
+    const { gpa, languages, targetCountries, privacyNotice, ...rest } = data;
 
     try {
       return await db.transaction(async (tx) => {
@@ -51,6 +53,16 @@ export const onboardingService = {
             })),
           );
         }
+
+        // One acknowledgement record per intake, in the same transaction as
+        // the profile: a failed or duplicate intake leaves no row behind.
+        // ip_address/user_agent stay NULL on purpose (data minimisation).
+        await tx.insert(userConsentsTable).values({
+          userId,
+          type: "data_processing",
+          version: privacyNotice.version,
+          contentHash: privacyNoticeContentHash(privacyNotice),
+        });
 
         return profile;
       });

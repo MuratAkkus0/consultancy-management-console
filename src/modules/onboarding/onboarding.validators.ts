@@ -4,6 +4,19 @@ import {
   languageLevelEnum,
   targetProgramSchema,
 } from "../../db/index.js";
+import {
+  PRIVACY_NOTICE_LOCALES,
+  PRIVACY_NOTICE_VERSIONS,
+} from "./privacy-notice.js";
+
+// What the student acknowledged on the intake form: the text version, the
+// language it was shown in and the organisation's privacy-notice URL. Stored
+// as one user_consents row (AKK-541); IP and user agent are not recorded.
+export const privacyNoticeSchema = z.object({
+  version: z.enum(PRIVACY_NOTICE_VERSIONS),
+  locale: z.enum(PRIVACY_NOTICE_LOCALES),
+  url: z.url({ protocol: /^https$/ }).max(2048),
+});
 
 export const createOnboardingSchema = z.object({
   nationality: z.string(),
@@ -57,5 +70,7 @@ export const createOnboardingSchema = z.object({
   countryOfResidence: z.string(),
   cityOfResidence: z.string().optional(),
   additionalInfo: z.string().optional(),
+  // Kept for API compatibility: the server still rejects false.
   isDataProcessingAccepted: z.literal(true),
+  privacyNotice: privacyNoticeSchema,
 });

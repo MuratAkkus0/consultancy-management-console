@@ -158,6 +158,7 @@ describe("anonymizeUser", () => {
       "accounts",
       "sessions",
       "push_subscriptions",
+      "user_consents",
       "documents",
     ]) {
       const [del] = fakeDb.find(new RegExp(`^delete from "${table}"`));
