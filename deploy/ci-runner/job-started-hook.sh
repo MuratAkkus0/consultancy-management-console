@@ -33,7 +33,9 @@ case "$event" in
     ;;
   pull_request)
     path="${GITHUB_EVENT_PATH:-}"
-    [ -n "$path" ] && [ -r "$path" ] || deny "event payload GITHUB_EVENT_PATH is not readable"
+    if [ -z "$path" ] || [ ! -r "$path" ]; then
+      deny "event payload GITHUB_EVENT_PATH is not readable"
+    fi
     command -v jq >/dev/null 2>&1 || deny "jq is not installed"
     head_repo="$(jq -r '.pull_request.head.repo.full_name // empty' "$path")" ||
       deny "event payload is not valid JSON"
