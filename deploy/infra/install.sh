@@ -63,10 +63,10 @@ chmod 600 "$INFRA_DIR/.env"
 read_key() { sed -n "s/^$1=//p" "$INFRA_DIR/.env" | tail -n 1; }
 pg_password="$(read_key POSTGRES_PASSWORD)"
 valkey_password="$(read_key VALKEY_PASSWORD)"
-[ -n "$pg_password" ] && [ -n "$valkey_password" ] || {
+if [ -z "$pg_password" ] || [ -z "$valkey_password" ]; then
   echo "$INFRA_DIR/.env lacks POSTGRES_PASSWORD or VALKEY_PASSWORD." >&2
   exit 1
-}
+fi
 
 # Rewritten on every run so it always matches .env. The backend units list it
 # after shared/.env, so these two keys win.
