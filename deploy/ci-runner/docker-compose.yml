@@ -5,12 +5,13 @@
 # take this repository's jobs. This is a second, separate stack in the same Colima VM:
 # its own runner and its own Docker daemon (dind), so the Postgres/Valkey service
 # containers of this repo's jobs never collide with the other stack's ports or
-# volumes. The runner image is the one the other stack builds (same Dockerfile).
+# volumes. The runner image is the one the other stack builds (studio-ci-runner),
+# plus the fork guard (see below).
 #
 # The runner shares the network namespace of its dind: job service containers that
 # publish 5432/6379 answer on localhost as on a hosted runner, and no port leaves
-# this stack. The runner talks to dind over a unix socket only. The one file from
-# the Mac it sees is job-started-hook.sh, mounted read-only (see below).
+# this stack. The runner talks to dind over a unix socket only. It sees no file
+# from the Mac: job-started-hook.sh is baked into its image (see below).
 #
 # Trust model (docs/runbooks/ci-runner.md, "Trust model"): dind is privileged, so a
 # job is effectively root on the Colima VM, which it shares with the studio-ci
@@ -34,9 +35,27 @@ services:
       - work:/home/runner/_work
 
   runner:
-    # The Dockerfile and entrypoint of ~/ci-runner/stack (content-management-platform,
-    # deploy/ci-runner). Change the image there, not here.
-    build: ../stack
+    # studio-ci-runner:latest is built by the studio-ci stack (~/ci-runner/stack,
+    # content-management-platform deploy/ci-runner) in the same Colima VM; change
+    # the base image there, not here. On top of it goes the fork guard, as a
+    # root-owned 0555 file the runner user (uid 1001) cannot change, outside _work,
+    # so a job (whose checkout is in _work) cannot change the guard that decides
+    # whether it may run.
+    #
+    # Why not a bind mount of ./job-started-hook.sh: the Docker daemon runs in the
+    # Colima VM and resolves bind-mount sources there, and the VM mounts no Mac
+    # directory (only an empty read-only one, AKK-555 D2). Docker would mount an
+    # empty root-owned directory in place of the hook and the guard would silently
+    # be off. The build context, unlike a bind mount, is uploaded by the docker CLI
+    # from the Mac. .dockerignore keeps it to the hook alone. A new hook version
+    # takes effect only after a rebuild (start.sh runs "up -d --build").
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM studio-ci-runner:latest
+        COPY --chown=0:0 --chmod=0555 job-started-hook.sh /opt/runner-hooks/job-started-hook.sh
+    image: consultancy-ci-runner:local
+    pull_policy: build
     restart: unless-stopped
     network_mode: service:dind
     depends_on: [dind]
@@ -48,11 +67,9 @@ services:
       # Only needed on the first start (a one-hour registration token).
       RUNNER_TOKEN: ${RUNNER_TOKEN:-}
       # Runs before every job; a non-zero exit fails the job before its steps.
+      # Baked into the image (build above); check-hook.sh verifies it.
       ACTIONS_RUNNER_HOOK_JOB_STARTED: /opt/runner-hooks/job-started-hook.sh
     volumes:
-      # From this stack directory on the Mac, read-only: a job (whose checkout is
-      # in _work) cannot change the guard that decides whether it may run.
-      - ./job-started-hook.sh:/opt/runner-hooks/job-started-hook.sh:ro
       - work:/home/runner/_work
       - cache:/home/runner/.cache
       - config:/home/runner/config

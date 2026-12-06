@@ -138,7 +138,7 @@ jobs:
       - uses: actions/checkout@v6
       - name: Install shellcheck if missing
         run: command -v shellcheck >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends shellcheck; }
-      - run: shellcheck deploy/ci-runner/start.sh deploy/ci-runner/job-started-hook.sh deploy/ci-runner/test-job-started-hook.sh deploy/remote-release.sh deploy/infra/install.sh deploy/infra/consultancy-backup deploy/infra/test/consultancy-backup.test.sh
+      - run: shellcheck deploy/ci-runner/start.sh deploy/ci-runner/check-hook.sh deploy/ci-runner/job-started-hook.sh deploy/ci-runner/test-job-started-hook.sh deploy/remote-release.sh deploy/infra/install.sh deploy/infra/consultancy-backup deploy/infra/test/consultancy-backup.test.sh
       # Ledger copy of the nightly backup (AKK-542): fake docker and curl, no
       # network, no AWS.
       - name: consultancy-backup ledger tests
