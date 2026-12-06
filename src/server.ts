@@ -15,6 +15,11 @@ import {
   startPendingUploadCleanup,
   stopPendingUploadCleanup,
 } from "./modules/documents/pending_upload_cleanup.scheduler.js";
+import { ensureLedger, resolveLedgerPath } from "./lib/erasure-ledger.js";
+import {
+  startErasureLedgerPrune,
+  stopErasureLedgerPrune,
+} from "./lib/erasure-ledger.scheduler.js";
 
 // Node would crash on these anyway; logging first puts the cause in the
 // journal as JSON next to everything else. systemd restarts the service.
@@ -53,6 +58,7 @@ const { shutdown, isShuttingDown } = createShutdown({
     Promise.all([
       stopS3DeletionWorker({ timeoutMs: WORKER_STOP_TIMEOUT_MS }),
       stopPendingUploadCleanup({ timeoutMs: WORKER_STOP_TIMEOUT_MS }),
+      stopErasureLedgerPrune({ timeoutMs: WORKER_STOP_TIMEOUT_MS }),
     ]),
   closeSocket,
   closeRedis: closeRedisClients,
@@ -67,6 +73,14 @@ process.on("SIGTERM", (signal) => void shutdown(signal));
 process.on("SIGINT", (signal) => void shutdown(signal));
 
 const start = async () => {
+  // Erasure ledger (AKK-542): required in production (resolveLedgerPath
+  // throws), so a missing ERASURE_LEDGER_PATH fails the start here instead of
+  // the first erasure. Creates the file (600) if the replay job has not.
+  const ledgerPath = resolveLedgerPath();
+  if (ledgerPath) {
+    await ensureLedger(ledgerPath);
+  }
+
   await initSocket(server);
   if (isShuttingDown()) {
     return;
@@ -89,6 +103,10 @@ const start = async () => {
       startPendingUploadCleanup({
         intervalMs: config.pendingUploadCleanup.intervalMs,
       });
+    }
+
+    if (ledgerPath) {
+      startErasureLedgerPrune({ path: ledgerPath });
     }
   });
 };

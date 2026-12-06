@@ -18,6 +18,7 @@ services start at boot). The only root command anywhere in this flow is
 | Valkey 8 | container `consultancy-valkey`, volume `consultancy-infra_valkeydata` | 16379 |
 | Infra config | `~/apps/consultancy-infra/{compose.yaml,.env,app.env,backup-s3.env,consultancy-backup}` | |
 | Backups | `~/backups/consultancy/consultancy-<UTC stamp>.dump` (14 days), copied to `s3://akkus-studio-consultancy-documents-prod/backups/postgres/` (14 days) | |
+| Erasure ledger | `~/state/erasure-ledger.jsonl` (mode 600, dir 700; outside the dump folder), copied to `s3://<this installation's bucket>/ledger/<dump name>.jsonl` (30 days). See *Erasure ledger* | |
 | Alert marker files | `~/.local/state/consultancy/{backup-failures,s3-deadletter-alerts}.log` | |
 | Caddy site | `/etc/caddy/sites/otto/consultancy.caddy` (rendered from `deploy/caddy/consultancy.caddy`) | 80/443 |
 
@@ -148,9 +149,8 @@ docker exec consultancy-postgres psql -U consultancy -d restore_check -Atc 'sele
 docker exec consultancy-postgres dropdb -U consultancy restore_check
 ```
 
-A real restore: stop `consultancy-backend.service`, take one more dump, then
-`pg_restore --clean --if-exists -d consultancy` the chosen dump and start the
-service.
+A real restore always goes through *Real restore* below: the erasure ledger
+must be in place before the backend starts again.
 
 ### Off-host copy (S3)
 
@@ -189,8 +189,111 @@ Authorization: AKK-222 `authorization` (row 4). Setup and policy: AKK-231
   the old key.
 
 Restore from S3 (the host is gone, or the local dump is): download the object
-with an admin role (`aws s3 cp s3://.../backups/postgres/<file> .`), then
-restore it as below.
+with an admin role (`aws s3 cp s3://.../backups/postgres/<file> .`) and the
+newest `ledger/` object, then follow *Real restore*.
+
+Erasure ledger copies (AKK-542) go to `ledger/<dump name>.jsonl` in the same
+bucket. The backup IAM user also needs `s3:PutObject` (new objects, SSE-S3)
+and `s3:GetObject` on `ledger/*`, and the bucket a 30-day `ledger/` rule:
+templates in `deploy/aws/`.
+
+## Erasure ledger (AKK-542)
+
+Account erasures (`anonymizeUser`: admin/consultant delete of a student or
+consultant, `DELETE /api/v1/me/permanent`) are recorded outside the database,
+so restoring an older backup cannot silently bring an erased person back.
+Design: AKK-530 `fix-plan` §2 (F7). Account closure (`softDeleteUser`) is not
+recorded.
+
+- **File:** `ERASURE_LEDGER_PATH`, default `%h/state/erasure-ledger.jsonl`
+  from the backend unit (a value in `shared/.env` wins). Mode 600, directory
+  700, both created by the replay job or the server at start. One line per
+  erasure, exactly
+  `{"v":1,"ts":"<UTC ISO>","userId":"<uuid>","role":"student|consultant|admin","action":"anonymize"}`:
+  no name, no e-mail, no free text.
+- **Write:** inside the erasure transaction, before commit, with fsync. If the
+  line cannot be written (missing directory, read-only file, full disk), the
+  erasure rolls back and the API answers 500. Fix the file system, then the
+  admin retries.
+- **Required in production:** without `ERASURE_LEDGER_PATH` the API server
+  and the replay job refuse to start (`NODE_ENV=production`).
+- **Retention:** entries older than 30 days are pruned daily by the server and
+  at every start by the replay job (dumps are kept 14 days). The S3 copies
+  expire after 30 days (`deploy/aws/backup-lifecycle.template.json`).
+- **Off-host copy:** `consultancy-backup` uploads a snapshot right after each
+  dump to `ledger/<dump name without .dump>.jsonl` in the bucket named in this
+  installation's `backup-s3.env`, and to no other bucket. No erasure yet
+  means an empty object. A failed ledger upload fails the run
+  (`OnFailure=` fires) after the dump upload.
+- **Replay:** `ExecStartPre` of `consultancy-backend.service` runs
+  `node dist/jobs/erasure-replay.js --apply` before every start. It re-runs
+  the erasure for every listed user that is in the database and not erased
+  yet, which also re-queues their restored document keys in
+  `s3_deletion_queues`; users that are missing or already erased are skipped.
+  It writes no new ledger line and logs counts only:
+
+  ```bash
+  journalctl --user -u consultancy-backend.service | grep '"erasure replay done"' | tail -n 1
+  # {"apply":true,"entries":3,"users":3,"applied":0,"pending":0,"alreadyErased":3,"notFound":0,"s3KeysQueued":0,...}
+  ```
+
+  Dry run (counts only, changes nothing), with the service's environment:
+
+  ```bash
+  systemd-run --user --wait --pipe --quiet --collect \
+    -p EnvironmentFile=$HOME/apps/consultancy-backend/shared/.env \
+    -p EnvironmentFile=$HOME/apps/consultancy-infra/app.env \
+    -p Environment=ERASURE_LEDGER_PATH=$HOME/state/erasure-ledger.jsonl \
+    -p Environment="PATH=$PATH" \
+    -- node $HOME/apps/consultancy-backend/current/dist/jobs/erasure-replay.js --dry-run
+  ```
+
+  Exit codes: 0 done; 2 failed (database unreachable after 60 s, file system
+  error); 3 a ledger line is invalid; 4 `ERASURE_LEDGER_PATH` unset in
+  production. Any non-zero code keeps the backend stopped (fail closed). A
+  rollback to a release from before AKK-542 skips the replay with a message.
+- **Exit 3 (corrupt line):** the journal names the line number only. Do not
+  delete the ledger and do not start the backend without it. Look at that line
+  (`sed -n '<n>p' ~/state/erasure-ledger.jsonl`, never paste it anywhere): a
+  line cut off by a crash mid-write is the last line and can be removed
+  (`sed -i '$d'`) after copying the file aside; anything else, take the newest
+  `ledger/` object from S3 and compare. Record what was done in the
+  decision-log, without IDs.
+
+### Rollout (once per installation, after the AWS change)
+
+1. Murat: add `ledger/*` to the backup IAM user's policy and the 30-day
+   `ledger/` lifecycle rule to that installation's bucket
+   (`deploy/aws/`, merge with the existing lifecycle rules).
+2. Deploy the release (the unit gets `ERASURE_LEDGER_PATH` and the replay).
+3. Re-run `deploy/infra/install.sh` so the new `consultancy-backup` is
+   installed, then `systemctl --user start consultancy-backup.service` and
+   check that both `backups/postgres/<dump>` and `ledger/<dump>.jsonl` were
+   read back in its journal.
+
+Step 3 after step 1: the new backup script fails without the `ledger/*`
+permission. The old script keeps running until step 3.
+
+### Real restore
+
+Under F5 (AKK-543) restores are a Murat action; the steps are the same.
+
+1. `systemctl --user stop consultancy-backend.service`.
+2. Take one more dump: `systemctl --user start consultancy-backup.service`.
+3. Copy the ledger aside: `cp -p ~/state/erasure-ledger.jsonl ~/state/erasure-ledger.before-restore.jsonl`.
+   **Host lost** (no local ledger): download the newest `ledger/` object of
+   *this* installation's bucket (newer than or equal to the dump you
+   restore) to `~/state/erasure-ledger.jsonl`, `chmod 600` it.
+4. `docker exec -i consultancy-postgres pg_restore -U consultancy --clean --if-exists -d consultancy < <dump>`.
+5. `systemctl --user start consultancy-backend.service`. The replay runs
+   first; if it exits non-zero the backend stays down (see exit codes).
+6. Check the counts in the journal (`"erasure replay done"`): `applied` is the
+   number of erasures redone. Record the restore point, the dump name and
+   the counts (no IDs) in the decision-log.
+7. **Host lost only:** erasures made after the newest S3 ledger copy (up to
+   24 h, the backup interval) are not in it. Tell the customer admin the
+   restore point in writing and ask them to confirm every erasure since then;
+   redo the ones they name in the admin UI. Record their answer.
 
 ## Migration refused (exit 4)
 

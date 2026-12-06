@@ -100,6 +100,7 @@ jobs:
           test -f dist/server.js || { echo "dist/server.js missing after build" >&2; exit 1; }
           test -f dist/jobs/migrate.js || { echo "dist/jobs/migrate.js missing after build" >&2; exit 1; }
           test -f dist/jobs/seed-site-content.js || { echo "dist/jobs/seed-site-content.js missing after build" >&2; exit 1; }
+          test -f dist/jobs/erasure-replay.js || { echo "dist/jobs/erasure-replay.js missing after build" >&2; exit 1; }
           # src/db/migrations: the SQL files dist/jobs/migrate.js applies.
           # scripts/seed-data: the fixtures dist/jobs/seed-site-content.js inserts.
           tar czf release.tgz dist package.json package-lock.json deploy src/db/migrations scripts/seed-data

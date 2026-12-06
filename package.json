@@ -32,6 +32,7 @@
     "seed:demo": "tsx --env-file=.env scripts/seed-demo.ts",
     "seed:demo:remove": "tsx --env-file=.env scripts/seed-demo-remove.ts",
     "seed:demo:check": "tsx --env-file=.env scripts/seed-demo-check.ts",
+    "erasure:replay": "tsx --env-file=.env scripts/erasure-replay.ts",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio"
   },

@@ -13,6 +13,7 @@ import {
   users,
 } from "../db/index.js";
 import { and, eq, ne } from "drizzle-orm";
+import { appendErasure } from "./erasure-ledger.js";
 
 export function assertUserWithRole(
   user: User | undefined,
@@ -44,64 +45,90 @@ export const isUniqueViolation = (err: unknown): boolean =>
 export const isForeignKeyViolation = (err: unknown): boolean =>
   hasPgErrorCode(err, "23503");
 
+// The erasure itself, inside a caller's transaction. Returns undefined when
+// there is no such user with that role (or it is already erased), otherwise
+// the scrubbed row and the S3 keys queued for deletion. Shared by
+// anonymizeUser and the post-restore replay (dist/jobs/erasure-replay.js).
+export const anonymizeUserInTx = async (
+  tx: DbExecutor,
+  userId: string,
+  userRole: UserRole,
+) => {
+  const [user] = await tx
+    .update(users)
+    .set({
+      name: "Deleted User",
+      firstName: "Deleted",
+      lastName: "User",
+      email: `deleted+${userId}@deleted.invalid`,
+      emailVerified: false,
+      phone: null,
+      image: null,
+      birthDate: null,
+      status: "deleted",
+    })
+    .where(
+      and(
+        eq(users.id, userId),
+        eq(users.role, userRole),
+        ne(users.status, "deleted"),
+      ),
+    )
+    .returning();
+
+  if (!user) {
+    return undefined;
+  }
+
+  await tx.delete(accounts).where(eq(accounts.userId, userId));
+  await tx.delete(sessions).where(eq(sessions.userId, userId));
+  await tx
+    .delete(pushSubscriptionsTable)
+    .where(eq(pushSubscriptionsTable.userId, userId));
+  // Intake acknowledgement records (AKK-541) go with the identity.
+  await tx
+    .delete(userConsentsTable)
+    .where(eq(userConsentsTable.userId, userId));
+
+  const documents = await tx
+    .delete(documentsTable)
+    .where(eq(documentsTable.studentId, userId))
+    .returning({ documentKey: documentsTable.documentKey });
+
+  const keys = documents.map((doc) => doc.documentKey);
+
+  await addS3DocumentsToDeletionQueue(keys, tx);
+
+  if (userRole === "student") {
+    await tx
+      .delete(studentProfilesTable)
+      .where(eq(studentProfilesTable.userId, userId));
+  } else if (userRole === "consultant") {
+    await tx
+      .delete(consultantProfilesTable)
+      .where(eq(consultantProfilesTable.userId, userId));
+  }
+
+  return { user, queuedKeys: keys.length };
+};
+
+// Account erasure (GDPR). The ledger line (AKK-542) is written and fsynced
+// inside the transaction, before commit: if it cannot be written, the
+// transaction rolls back and the request fails with 500 (fail closed), so no
+// erasure exists that a backup restore could silently undo. A line whose
+// commit then fails is harmless: the replay skips users that are not there
+// or already erased.
 export const anonymizeUser = async (userId: string, userRole: UserRole) => {
   return await db.transaction(async (tx) => {
-    const [user] = await tx
-      .update(users)
-      .set({
-        name: "Deleted User",
-        firstName: "Deleted",
-        lastName: "User",
-        email: `deleted+${userId}@deleted.invalid`,
-        emailVerified: false,
-        phone: null,
-        image: null,
-        birthDate: null,
-        status: "deleted",
-      })
-      .where(
-        and(
-          eq(users.id, userId),
-          eq(users.role, userRole),
-          ne(users.status, "deleted"),
-        ),
-      )
-      .returning();
+    const result = await anonymizeUserInTx(tx, userId, userRole);
 
-    if (!user) {
+    if (!result) {
       throw createHttpError(404, "User not found.");
     }
 
-    await tx.delete(accounts).where(eq(accounts.userId, userId));
-    await tx.delete(sessions).where(eq(sessions.userId, userId));
-    await tx
-      .delete(pushSubscriptionsTable)
-      .where(eq(pushSubscriptionsTable.userId, userId));
-    // Intake acknowledgement records (AKK-541) go with the identity.
-    await tx
-      .delete(userConsentsTable)
-      .where(eq(userConsentsTable.userId, userId));
+    await appendErasure({ userId, role: userRole });
 
-    const documents = await tx
-      .delete(documentsTable)
-      .where(eq(documentsTable.studentId, userId))
-      .returning({ documentKey: documentsTable.documentKey });
-
-    const keys = documents.map((doc) => doc.documentKey);
-
-    await addS3DocumentsToDeletionQueue(keys, tx);
-
-    if (userRole === "student") {
-      await tx
-        .delete(studentProfilesTable)
-        .where(eq(studentProfilesTable.userId, userId));
-    } else if (userRole === "consultant") {
-      await tx
-        .delete(consultantProfilesTable)
-        .where(eq(consultantProfilesTable.userId, userId));
-    }
-
-    return user;
+    return result.user;
   });
 };
 

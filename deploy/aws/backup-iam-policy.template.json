@@ -1,0 +1,29 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "PutNewBackupAndLedgerObjectsOnly",
+      "Effect": "Allow",
+      "Action": "s3:PutObject",
+      "Resource": [
+        "arn:aws:s3:::__BUCKET__/backups/postgres/*",
+        "arn:aws:s3:::__BUCKET__/ledger/*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "s3:x-amz-server-side-encryption": "AES256",
+          "s3:if-none-match": "*"
+        }
+      }
+    },
+    {
+      "Sid": "ReadBackOwnObjects",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": [
+        "arn:aws:s3:::__BUCKET__/backups/postgres/*",
+        "arn:aws:s3:::__BUCKET__/ledger/*"
+      ]
+    }
+  ]
+}

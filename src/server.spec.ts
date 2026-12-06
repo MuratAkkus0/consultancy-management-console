@@ -9,7 +9,11 @@ type Signal = (signal: NodeJS.Signals) => void;
 
 const loadServer = async ({
   initSocket = () => Promise.resolve(),
-}: { initSocket?: () => Promise<void> } = {}) => {
+  resolveLedgerPath = () => undefined,
+}: {
+  initSocket?: () => Promise<void>;
+  resolveLedgerPath?: () => string | undefined;
+} = {}) => {
   vi.resetModules();
   const calls: string[] = [];
 
@@ -82,6 +86,19 @@ const loadServer = async ({
     "./modules/documents/pending_upload_cleanup.scheduler.js",
     () => cleanup,
   );
+  const ledger = {
+    resolveLedgerPath: vi.fn(resolveLedgerPath),
+    ensureLedger: vi.fn(() => {
+      calls.push("ensure ledger");
+      return Promise.resolve();
+    }),
+  };
+  vi.doMock("./lib/erasure-ledger.js", () => ledger);
+  const ledgerPrune = {
+    startErasureLedgerPrune: vi.fn(),
+    stopErasureLedgerPrune: vi.fn(() => Promise.resolve(true)),
+  };
+  vi.doMock("./lib/erasure-ledger.scheduler.js", () => ledgerPrune);
 
   const handlers = new Map<string, Signal>();
   const onSpy = vi.spyOn(process, "on").mockImplementation(((
@@ -110,6 +127,8 @@ const loadServer = async ({
     socket,
     s3,
     cleanup,
+    ledger,
+    ledgerPrune,
     httpServer,
     signal: (name: NodeJS.Signals) => handlers.get(name)!(name),
     listening: () => onListening?.(),
@@ -132,6 +151,8 @@ describe("server", () => {
       "./db/db.js",
       "./modules/documents/s3_deletion_worker.scheduler.js",
       "./modules/documents/pending_upload_cleanup.scheduler.js",
+      "./lib/erasure-ledger.js",
+      "./lib/erasure-ledger.scheduler.js",
     ]) {
       vi.doUnmock(path);
     }
@@ -167,6 +188,60 @@ describe("server", () => {
     expect(ctx.s3.stopS3DeletionWorker).toHaveBeenCalledWith({
       timeoutMs: 10_000,
     });
+  });
+
+  it("without a ledger path (dev/test) starts no ledger prune", async () => {
+    const ctx = await loadServer();
+    await flush();
+    ctx.listening();
+
+    expect(ctx.ledger.ensureLedger).not.toHaveBeenCalled();
+    expect(ctx.ledgerPrune.startErasureLedgerPrune).not.toHaveBeenCalled();
+  });
+
+  it("creates the ledger before startup, prunes it daily and stops the prune on shutdown", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const ctx = await loadServer({
+      resolveLedgerPath: () => "/home/cmp_test/state/erasure-ledger.jsonl",
+    });
+    await flush();
+    ctx.listening();
+
+    expect(ctx.ledger.ensureLedger).toHaveBeenCalledWith(
+      "/home/cmp_test/state/erasure-ledger.jsonl",
+    );
+    expect(ctx.calls.slice(0, 2)).toEqual(["ensure ledger", "listen"]);
+    expect(ctx.ledgerPrune.startErasureLedgerPrune).toHaveBeenCalledWith({
+      path: "/home/cmp_test/state/erasure-ledger.jsonl",
+    });
+
+    ctx.signal("SIGTERM");
+    await flush();
+    await flush();
+    expect(ctx.ledgerPrune.stopErasureLedgerPrune).toHaveBeenCalledWith({
+      timeoutMs: 10_000,
+    });
+    expect(ctx.calls.at(-1)).toBe("exit:0");
+  });
+
+  it("refuses to start in production without ERASURE_LEDGER_PATH", async () => {
+    const ctx = await loadServer({
+      resolveLedgerPath: () => {
+        throw new Error(
+          "ERASURE_LEDGER_PATH is required when NODE_ENV=production",
+        );
+      },
+    });
+    await flush();
+    await flush();
+
+    expect(ctx.httpServer.listen).not.toHaveBeenCalled();
+    expect(ctx.socket.initSocket).not.toHaveBeenCalled();
+    expect(ctx.log.fatal).toHaveBeenCalledWith(
+      expect.anything(),
+      "startup failed",
+    );
+    expect(ctx.calls).toContain("exit:1");
   });
 
   it("handles SIGINT the same way", async () => {

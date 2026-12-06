@@ -82,6 +82,19 @@ const EnvSchema = z.object({
     .max(30 * 24 * 60 * 60)
     .default(3600),
 
+  // Erasure ledger file (AKK-542, F7): one JSONL line per account erasure,
+  // replayed after a backup restore. Absolute path, outside the dump
+  // directory. Required in production: the API server and the replay job
+  // refuse to start without it, and an erasure fails closed (500). The
+  // backend systemd unit sets it to %h/state/erasure-ledger.jsonl. Unset
+  // elsewhere disables the ledger (local development, tests).
+  ERASURE_LEDGER_PATH: emptyAsUnset(
+    z
+      .string()
+      .refine((p) => p.startsWith("/"), "must be an absolute path")
+      .optional(),
+  ),
+
   LOG_LEVEL: z
     .enum(["fatal", "error", "warn", "info", "debug", "trace"])
     .default("info"),

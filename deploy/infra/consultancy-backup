@@ -10,6 +10,11 @@
 # though the local dump is fine. Credentials: backup-s3.env next to this
 # script (mode 600, never in git). See docs/runbooks/vps-deploy.md.
 #
+# After the dump, a copy of the erasure ledger (AKK-542) goes to
+# ledger/<dump name>.jsonl in the SAME bucket (the one in this installation's
+# backup-s3.env; there is no other target), expired by a 30-day lifecycle
+# rule. A restore of that dump replays it (dist/jobs/erasure-replay.js).
+#
 # NEVER use 'set -x' here: the trace would print the S3 secret key.
 set -euo pipefail
 
@@ -20,6 +25,9 @@ DB_NAME="consultancy"
 DB_USER="consultancy"
 BACKUP_DIR="${CONSULTANCY_BACKUP_DIR:-$HOME/backups/consultancy}"
 S3_ENV="${CONSULTANCY_BACKUP_S3_ENV:-$HOME/apps/consultancy-infra/backup-s3.env}"
+# Must match ERASURE_LEDGER_PATH of the backend (the unit's default).
+LEDGER="${CONSULTANCY_ERASURE_LEDGER:-$HOME/state/erasure-ledger.jsonl}"
+LEDGER_S3_PREFIX="ledger/"
 KEEP_DAYS=14
 
 # Dumps hold personal data: nothing here is readable by anyone else.
@@ -47,10 +55,9 @@ s3_curl() {
       --aws-sigv4 "aws:amz:$S3_REGION:s3" "$@"
 }
 
-upload_offhost() {
-  local file="$1" key url sha_hex sha_b64 size status head remote_size remote_sse remote_sha
-  local body="$BACKUP_DIR/.s3-response"
-
+# Reads bucket, region and prefix from this installation's backup-s3.env.
+# Every upload of this run (dump and ledger copy) goes to that one bucket.
+load_s3_config() {
   if [ ! -r "$S3_ENV" ]; then
     echo "$S3_ENV is missing: no off-host copy. See docs/runbooks/vps-deploy.md." >&2
     return 1
@@ -66,8 +73,15 @@ upload_offhost() {
     echo "$S3_ENV needs AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, BACKUP_S3_BUCKET, BACKUP_S3_REGION and BACKUP_S3_PREFIX (ending in /)." >&2
     return 1
   fi
+}
 
-  key="$S3_PREFIX$(basename "$file")"
+# upload_offhost <file> <prefix>: puts <file> at s3://$S3_BUCKET/<prefix><basename>
+# and reads it back. load_s3_config must have run.
+upload_offhost() {
+  local file="$1" prefix="$2" key url sha_hex sha_b64 size status head remote_size remote_sse remote_sha
+  local body="$BACKUP_DIR/.s3-response"
+
+  key="$prefix$(basename "$file")"
   url="https://$S3_BUCKET.s3.$S3_REGION.amazonaws.com/$key"
   size="$(stat -c %s "$file")"
   sha_hex="$(sha256sum "$file" | cut -d' ' -f1)"
@@ -148,7 +162,37 @@ find "$BACKUP_DIR" -maxdepth 1 -type f -name 'consultancy-*.dump.partial' \
 
 log "local backup ok: $(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'consultancy-*.dump' | wc -l | tr -d ' ') dumps kept"
 
+# --- erasure ledger copy (AKK-542) -----------------------------------------
+# A snapshot of the ledger as it is right after this dump, named after the
+# dump. A missing ledger (no erasure yet) is uploaded as an empty file, so
+# every dump has its ledger object. A line the backend is appending at this
+# very moment may be cut off; it is dropped from the copy (it is in the next
+# night's copy).
+snapshot_ledger() {
+  local dest="$1"
+  if [ -e "$LEDGER" ]; then
+    [ -r "$LEDGER" ] || { echo "$LEDGER is not readable." >&2; return 1; }
+    cp "$LEDGER" "$dest"
+    if [ -s "$dest" ] && [ "$(tail -c 1 "$dest" | od -An -tx1 | tr -d ' ')" != "0a" ]; then
+      sed -i '$d' "$dest"
+    fi
+  else
+    : > "$dest"
+  fi
+}
+
 # Last, so the local dump and the prune happen even when S3 is unreachable.
 # A non-zero exit here still marks the unit failed and fires OnFailure=.
-upload_offhost "$OUT"
+load_s3_config
+upload_offhost "$OUT" "$S3_PREFIX"
+
+# Kept next to the ledger (mode 600 through umask), never in the dump folder.
+LEDGER_COPY_DIR="$(dirname "$LEDGER")/ledger-upload"
+mkdir -p "$LEDGER_COPY_DIR"
+chmod 700 "$LEDGER_COPY_DIR"
+LEDGER_COPY="$LEDGER_COPY_DIR/$(basename "$OUT" .dump).jsonl"
+trap 'rm -f "$TMP" "$LEDGER_COPY"' EXIT
+snapshot_ledger "$LEDGER_COPY"
+upload_offhost "$LEDGER_COPY" "$LEDGER_S3_PREFIX"
+rm -f "$LEDGER_COPY"
 log "backup ok"

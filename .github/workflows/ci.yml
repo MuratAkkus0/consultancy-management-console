@@ -113,6 +113,7 @@ jobs:
             console.log("files:", files.join(", "));
             console.log("passed:", r.numPassedTests, "skipped:", r.numPendingTests + r.numTodoTests, "failed:", r.numFailedTests);
             if (!files.some((f) => f.endsWith("s3_deletion_worker.db.spec.ts"))) throw new Error("s3_deletion_worker.db.spec.ts did not run");
+            if (!files.some((f) => f.endsWith("erasure-replay.db.spec.ts"))) throw new Error("erasure-replay.db.spec.ts did not run");
             if (r.numPassedTests === 0 || r.numPendingTests + r.numTodoTests > 0) throw new Error("db specs were skipped");
           '
 
@@ -122,4 +123,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - run: shellcheck deploy/remote-release.sh deploy/infra/install.sh deploy/infra/consultancy-backup
+      - run: shellcheck deploy/remote-release.sh deploy/infra/install.sh deploy/infra/consultancy-backup deploy/infra/test/consultancy-backup.test.sh
+      # Ledger copy of the nightly backup (AKK-542): fake docker and curl, no
+      # network, no AWS.
+      - name: consultancy-backup ledger tests
+        run: bash deploy/infra/test/consultancy-backup.test.sh
