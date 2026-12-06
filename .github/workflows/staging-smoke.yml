@@ -39,15 +39,16 @@ concurrency:
   group: staging-smoke-${{ github.ref }}
   cancel-in-progress: true
 
+# Runner choice: see the CI_RUNNER note in ci.yml (AKK-542).
 jobs:
   smoke:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && '"ubuntu-latest"' || vars.CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 40
 
     services:
       postgres:
         # Same images as production (deploy/infra/compose.yaml).
-        image: postgres:18.4-alpine3.23
+        image: postgres:18.4-alpine3.23@sha256:996d0920e4ff9df1fc19dacb904492f3c1ec0ec1cc338f0ad7123be7731c5f5e
         env:
           POSTGRES_DB: smoke
           POSTGRES_USER: smoke
@@ -60,7 +61,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
       valkey:
-        image: valkey/valkey:8-alpine
+        image: valkey/valkey:8-alpine@sha256:c3b7a10e8080c9de0c61791a78c791b293fa440e791d7b67bcd2be968f3446a7
         ports:
           - 6379:6379
         options: >-
@@ -141,7 +142,13 @@ jobs:
           mkdir -p out
           echo "SMOKE_BACKEND_SHA=$(git -C backend rev-parse HEAD)" >> "$GITHUB_ENV"
           echo "SMOKE_FRONTEND_SHA=$(git -C frontend rev-parse HEAD)" >> "$GITHUB_ENV"
-          echo "127.0.0.1 app.smoke.test api.smoke.test" | sudo tee -a /etc/hosts
+          # The self-hosted runner keeps /etc/hosts between jobs: add once.
+          grep -q "app.smoke.test" /etc/hosts || echo "127.0.0.1 app.smoke.test api.smoke.test" | sudo tee -a /etc/hosts
+
+      # Items 1, 4 and H5 query the database with psql. ubuntu-latest ships the
+      # PostgreSQL client; the self-hosted runner image does not (AKK-557).
+      - name: Install the PostgreSQL client if missing
+        run: command -v psql >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client; }
 
       - uses: actions/setup-node@v6
         with:
