@@ -102,6 +102,8 @@ jobs:
       AWS_SECRET_ACCESS_KEY: smoke-not-a-real-secret
       S3_DELETION_WORKER_ENABLED: "false"
       PENDING_UPLOAD_CLEANUP_ENABLED: "false"
+      # Required in production (AKK-542); the server creates the file.
+      ERASURE_LEDGER_PATH: ${{ github.workspace }}/out/state/erasure-ledger.jsonl
       BETTER_AUTH_SECRET: smoke-only-not-a-real-secret-0123456789abcdef
       BETTER_AUTH_URL: http://api.smoke.test:3001
       ALLOWED_ORIGINS: http://app.smoke.test:3010

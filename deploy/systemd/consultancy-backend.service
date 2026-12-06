@@ -16,6 +16,10 @@ StartLimitBurst=5
 Type=simple
 
 WorkingDirectory=%h/apps/consultancy-backend/current
+# Erasure ledger (AKK-542): in the installation user's home, outside the dump
+# folder. Required in production. A value in .env wins over this default
+# (EnvironmentFile= overrides Environment=).
+Environment=ERASURE_LEDGER_PATH=%h/state/erasure-ledger.jsonl
 # The app's .env comes from the VPS_ENV_FILE GitHub secret. app.env is written
 # on the server by deploy/infra/install.sh and holds DATABASE_URL and
 # AWS_REDIS_URL; it is listed last, so it wins over the same keys in .env.
@@ -25,6 +29,14 @@ EnvironmentFile=%h/apps/consultancy-infra/app.env
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 
 NoNewPrivileges=true
+
+# Before every start, re-apply the erasure ledger (AKK-542): after a backup
+# restore, erasures made since the dump are redone before the API serves a
+# request. Idempotent; prints counts only. A corrupt ledger line (exit 3) or a
+# missing ERASURE_LEDGER_PATH (exit 4) stops the start: fail closed. A release
+# from before AKK-542 has no replay job (a rollback); it is skipped with a
+# message. $$f escapes systemd's own $-expansion.
+ExecStartPre=/bin/sh -c 'f="%h/apps/consultancy-backend/current/dist/jobs/erasure-replay.js"; if [ ! -f "$$f" ]; then echo "erasure replay: not in this release (before AKK-542); skipped"; exit 0; fi; exec /usr/bin/env node "$$f" --apply'
 
 # APP_LISTEN_HOST defaults to 127.0.0.1: Caddy is the only way in.
 ExecStart=/usr/bin/env node %h/apps/consultancy-backend/current/dist/server.js

@@ -6,6 +6,13 @@ vi.mock("../db/db.js", async () =>
   (await import("../test/fake-db.js")).fakeDbModule(),
 );
 
+// The ledger file is covered by erasure-ledger.spec.ts and the db spec; here
+// only the call and its place in the transaction matter.
+const ledger = vi.hoisted(() => ({
+  appendErasure: vi.fn((_entry: unknown) => Promise.resolve(true)),
+}));
+vi.mock("./erasure-ledger.js", () => ledger);
+
 import { fakeDb, type RecordedQuery } from "../test/fake-db.js";
 import type { User } from "../db/types.js";
 
@@ -22,6 +29,7 @@ const setValues = (q: RecordedQuery): Record<string, unknown> => {
 const {
   addS3DocumentsToDeletionQueue,
   anonymizeUser,
+  anonymizeUserInTx,
   assertUserWithRole,
   isForeignKeyViolation,
   isUniqueViolation,
@@ -32,6 +40,8 @@ const userId = "00000000-0000-4000-8000-000000000005";
 
 beforeEach(() => {
   fakeDb.reset();
+  ledger.appendErasure.mockReset();
+  ledger.appendErasure.mockResolvedValue(true);
 });
 
 describe("isUniqueViolation / isForeignKeyViolation", () => {
@@ -219,6 +229,77 @@ describe("anonymizeUser", () => {
 
     expect(fakeDb.find(/student_profiles|consultant_profiles/)).toHaveLength(0);
     expect(fakeDb.find(/^delete from "sessions"/)).toHaveLength(1);
+  });
+});
+
+describe("anonymizeUser: erasure ledger (AKK-542)", () => {
+  it("appends exactly userId + role after every erasure statement, inside the transaction", async () => {
+    let statementsBeforeAppend = -1;
+    ledger.appendErasure.mockImplementation(() => {
+      statementsBeforeAppend = fakeDb.queries.length;
+      return Promise.resolve(true);
+    });
+    fakeDb
+      .queue([userRow("student")])
+      .on(/^delete from "documents"/, [{ documentKey: "students/x/a.pdf" }]);
+
+    await anonymizeUser(userId, "student");
+
+    expect(ledger.appendErasure).toHaveBeenCalledOnce();
+    expect(ledger.appendErasure).toHaveBeenCalledWith({
+      userId,
+      role: "student",
+    });
+    // Nothing runs after the append except the commit.
+    expect(statementsBeforeAppend).toBe(fakeDb.queries.length);
+  });
+
+  it("fails closed: a failed append rejects the erasure with that error", async () => {
+    const err = Object.assign(new Error("EROFS: read-only file system"), {
+      code: "EROFS",
+    });
+    ledger.appendErasure.mockRejectedValue(err);
+    fakeDb.queue([userRow("student")]);
+
+    await expect(anonymizeUser(userId, "student")).rejects.toBe(err);
+  });
+
+  it("writes no ledger line when there is nothing to erase (404)", async () => {
+    fakeDb.queue([]);
+
+    await expect(anonymizeUser(userId, "student")).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(ledger.appendErasure).not.toHaveBeenCalled();
+  });
+});
+
+describe("anonymizeUserInTx", () => {
+  it("returns undefined for no matching live user and runs nothing else", async () => {
+    fakeDb.queue([]);
+    const { db } = await import("../db/db.js");
+
+    await expect(anonymizeUserInTx(db, userId, "student")).resolves.toBe(
+      undefined,
+    );
+    expect(fakeDb.queries).toHaveLength(1);
+    expect(ledger.appendErasure).not.toHaveBeenCalled();
+  });
+
+  it("returns the scrubbed row and the number of queued S3 keys, without a ledger line", async () => {
+    fakeDb
+      .queue([userRow("student")])
+      .on(/^delete from "documents"/, [
+        { documentKey: "students/x/a.pdf" },
+        { documentKey: "students/x/b.pdf" },
+      ]);
+    const { db } = await import("../db/db.js");
+
+    await expect(anonymizeUserInTx(db, userId, "student")).resolves.toEqual({
+      user: userRow("student"),
+      queuedKeys: 2,
+    });
+    expect(ledger.appendErasure).not.toHaveBeenCalled();
   });
 });
 
