@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+#
+# cmp-caddy-site <inst>: render and install the Caddy site file of one
+# installation (AKK-543, Aegis R2). Installed by deploy/host/provision.sh as
+# /usr/local/sbin/cmp-caddy-site (root:root 0755). The installation user may
+# run exactly this, with exactly its own installation name (sudoers):
+#   cmp_<inst> ALL=(root) NOPASSWD: /usr/local/sbin/cmp-caddy-site <inst>
+#
+# The installation user cannot write Caddy config itself: /etc/caddy/sites/<inst>/
+# is root:root 0755. This helper renders the file only from root-owned inputs,
+# the installation conf /etc/cmp/installations/<inst>.conf and the template
+# /usr/local/share/cmp/consultancy.caddy (installed by provision.sh from
+# deploy/caddy/consultancy.caddy). Nothing the caller passes or owns ends up in
+# the file, so code running as cmp_<inst> cannot add a log, a file_server on
+# Caddy's TLS storage, or a proxy to another installation.
+#
+# Steps: render, stop if unchanged, write atomically, 'caddy validate' the
+# whole configuration, 'systemctl reload caddy'; on any failure the previous
+# file is restored (or the new one removed) and Caddy reloaded again.
+# Exit codes: 0 installed or unchanged; 2 refused (bad argument, caller, conf
+# or template; nothing changed); 1 validate or reload failed (rolled back).
+set -euo pipefail
+umask 022
+export LC_ALL=C
+
+SELF="/usr/local/sbin/cmp-caddy-site"
+CMP_ETC="/etc/cmp"
+TEMPLATE="/usr/local/share/cmp/consultancy.caddy"
+SITES="/etc/caddy/sites"
+CADDYFILE="/etc/caddy/Caddyfile"
+EXPECTED_OWNER=0
+TEST_MODE=""
+# Test mode (deploy/host/test/): only when this file is not the installed copy.
+if [ "${BASH_SOURCE[0]}" != "$SELF" ] && [ -n "${CMP_CADDY_TEST_ROOT:-}" ]; then
+  TEST_MODE=1
+  CMP_ETC="$CMP_CADDY_TEST_ROOT/etc/cmp"
+  TEMPLATE="$CMP_CADDY_TEST_ROOT/usr/local/share/cmp/consultancy.caddy"
+  SITES="$CMP_CADDY_TEST_ROOT/etc/caddy/sites"
+  CADDYFILE="$CMP_CADDY_TEST_ROOT/etc/caddy/Caddyfile"
+  EXPECTED_OWNER="$(id -u)"
+else
+  PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+fi
+
+refuse() {
+  echo "cmp-caddy-site: refused, nothing changed: $1" >&2
+  exit 2
+}
+
+# root-owned (the test uid in test mode), regular, not a symlink, writable by
+# nobody but its owner.
+trusted_file() {
+  local f="$1" meta mode
+  if [ ! -f "$f" ] || [ -L "$f" ]; then return 1; fi
+  meta="$(stat -c '%u %a' "$f")" || return 1
+  [ "${meta% *}" = "$EXPECTED_OWNER" ] || return 1
+  mode="${meta#* }"
+  (( (8#$mode & 8#022) == 0 ))
+}
+
+is_hostname() {
+  [[ "$1" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$ ]]
+}
+is_port() { [[ "$1" =~ ^[0-9]{4,5}$ ]] && [ "$1" -ge 1024 ] && [ "$1" -le 65535 ]; }
+
+[ "$#" -eq 1 ] || refuse "usage: cmp-caddy-site <inst> (exactly one argument)"
+INST="$1"
+[[ "$INST" =~ ^[a-z][a-z0-9]{0,15}$ ]] || refuse "bad installation name"
+if [ -z "$TEST_MODE" ] && [ "$(id -u)" -ne 0 ]; then refuse "must run as root (through sudo)"; fi
+
+CONF="$CMP_ETC/installations/$INST.conf"
+trusted_file "$CONF" || refuse "no root-owned conf $CONF"
+trusted_file "$TEMPLATE" || refuse "no root-owned template $TEMPLATE (re-run provision.sh)"
+conf_get() { sed -n "s/^$1=//p" "$CONF" | tail -n 1; }
+
+# Called through sudo: the caller must be this installation's user. (sudoers
+# already pins the argument; this keeps the helper safe on its own.)
+if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] && [ "$SUDO_USER" != "$(conf_get CMP_USER)" ]; then
+  refuse "$SUDO_USER may not render the site of installation $INST"
+fi
+
+WEB_HOST="$(conf_get WEB_HOST)"
+API_HOST="$(conf_get API_HOST)"
+APP_PORT="$(conf_get APP_PORT)"
+WEB_PORT="$(conf_get FRONTEND_PORT)"
+MAX_BODY="$(conf_get MAX_BODY)"
+MAX_BODY="${MAX_BODY:-2MB}"
+CADDY_DIR="$(conf_get CADDY_DIR)"
+if ! is_hostname "$WEB_HOST" || ! is_hostname "$API_HOST"; then refuse "WEB_HOST / API_HOST in $CONF"; fi
+[ "$WEB_HOST" != "$API_HOST" ] || refuse "WEB_HOST and API_HOST in $CONF are equal"
+if ! is_port "$APP_PORT" || ! is_port "$WEB_PORT"; then refuse "APP_PORT / FRONTEND_PORT in $CONF"; fi
+[[ "$MAX_BODY" =~ ^[0-9]{1,4}(KB|MB)$ ]] || refuse "MAX_BODY in $CONF"
+[ "$CADDY_DIR" = "/etc/caddy/sites/$INST" ] || refuse "CADDY_DIR in $CONF must be /etc/caddy/sites/$INST"
+
+DIR="$SITES/$INST"
+DEST="$DIR/consultancy.caddy"
+if [ ! -d "$DIR" ] || [ -L "$DIR" ]; then refuse "$DIR is missing (re-run provision.sh)"; fi
+
+NEW="$(mktemp "$DIR/.consultancy.caddy.new.XXXXXX")"
+BACKUP=""
+cleanup() {
+  rm -f "$NEW"
+  if [ -n "$BACKUP" ]; then rm -f "$BACKUP"; fi
+}
+trap cleanup EXIT
+
+# Every value passed its check above (host names, digits, digits+KB/MB), so
+# none holds a sed metacharacter.
+sed -e "s/__WEB_HOST__/$WEB_HOST/g" -e "s/__API_HOST__/$API_HOST/g" \
+  -e "s/__APP_PORT__/$APP_PORT/g" -e "s/__WEB_PORT__/$WEB_PORT/g" \
+  -e "s/__MAX_BODY__/$MAX_BODY/g" "$TEMPLATE" > "$NEW"
+if grep -q '__[A-Z_]*__' "$NEW"; then
+  refuse "unrendered placeholder left in the site file (template and helper out of step)"
+fi
+chmod 644 "$NEW"
+
+if [ -f "$DEST" ] && cmp -s "$NEW" "$DEST"; then
+  echo "Caddy site for $INST unchanged."
+  exit 0
+fi
+
+validate() {
+  local out
+  if ! out="$(caddy validate --config "$CADDYFILE" --adapter caddyfile 2>&1)"; then
+    echo "caddy validate failed:" >&2
+    tail -n 20 <<< "$out" >&2
+    return 1
+  fi
+}
+
+restore() {
+  if [ -n "$BACKUP" ]; then
+    cp -p "$BACKUP" "$DEST"
+    echo "Restored the previous Caddy site of $INST." >&2
+  else
+    rm -f "$DEST"
+    echo "Removed the new Caddy site of $INST." >&2
+  fi
+  systemctl reload caddy || echo "Caddy reload failed while restoring - manual action needed." >&2
+}
+
+if [ -f "$DEST" ]; then
+  BACKUP="$(mktemp "$DIR/.consultancy.caddy.prev.XXXXXX")"
+  cp -p "$DEST" "$BACKUP"
+fi
+mv -f "$NEW" "$DEST"
+
+if ! validate; then
+  restore
+  exit 1
+fi
+if ! systemctl reload caddy; then
+  restore
+  exit 1
+fi
+echo "Caddy site for $INST installed and Caddy reloaded."

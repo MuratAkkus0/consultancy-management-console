@@ -1,4 +1,4 @@
-# systemd USER unit for otto_agent. Installed by deploy/infra/install.sh.
+# systemd USER unit for the installation user cmp_<inst>. Installed by deploy/infra/install.sh.
 [Unit]
 Description=Local pg_dump of the consultancy database
 Wants=docker.service

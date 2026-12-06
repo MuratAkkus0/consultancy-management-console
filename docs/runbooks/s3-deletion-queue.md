@@ -21,8 +21,8 @@ document bytes of a deleted account must be gone **within 30 days**.
 
 ## The alert
 
-`deploy/systemd/` holds three systemd **user** units for `otto_agent` (see
-`docs/runbooks/vps-deploy.md`):
+`deploy/systemd/` holds three systemd **user** units, installed for each
+installation's own user `cmp_<inst>` (see `docs/runbooks/vps-deploy.md`):
 
 | Unit | Role |
 |---|---|
@@ -44,8 +44,20 @@ No notification channel exists on the host yet (the backup job uses the same
 marker-file pattern). **The signal is the failed unit plus the marker file.**
 When a channel exists, replace the `ExecStart` of the alert unit.
 
-**Who checks:** the DevOps owner, in the daily 07:45 system and release health
-check, as `otto_agent` on the VPS:
+**Who checks:** the DevOps owner (Relay), in the daily 07:45 system and
+release health check, through the operator status key only (AKK-543, F5).
+Agents have no shell in any installation; the status line is all they see:
+
+```bash
+ssh -i <ops key> -p 2003 cmp_ops@<vps>      # one JSON line per installation
+```
+
+Act when, for any installation, `"backend":{… "deadletter_check_failed":true}`
+or `"deadletter_alerts_24h"` is above 0. The line holds counts and states
+only: no keys, row ids or error texts. Then hand the triage below to Murat.
+
+The same check from inside the installation (Murat, as `cmp_<inst>`, see
+*Working as an installation user* in `vps-deploy.md`):
 
 ```bash
 systemctl --user is-failed consultancy-s3-deadletter-check.service    # "failed" = act
@@ -64,7 +76,12 @@ The next deploy enables it again; to keep it off, remove the `enable` step from
 
 ## Triage
 
-All SQL below runs on the VPS against the production database:
+**Murat-only** (AKK-543, F5): triage reads the queue (object keys hold user
+ids) and the requeue changes data, so it runs as the affected installation's
+user, by root. No agent key can reach the database. A break-glass grant to an
+operator must be recorded with an end time.
+
+All SQL below runs on the VPS against that installation's database:
 
 ```bash
 docker exec -it consultancy-postgres psql -U consultancy consultancy
@@ -161,9 +178,10 @@ record that the S3 object still has to be deleted.
 
 ## Kill switch
 
-`S3_DELETION_WORKER_ENABLED=false` in the production `.env`, followed by
-`systemctl --user restart consultancy-backend.service`, stops the worker. Every
-deploy rewrites `~/apps/consultancy-backend/shared/.env` from the `VPS_ENV_FILE`
-GitHub secret. A hand edit on the host therefore only lasts until the next
+`S3_DELETION_WORKER_ENABLED=false` in the installation's `.env`, followed by
+`systemctl --user restart consultancy-backend.service` (Murat, as the
+installation user), stops the worker. Every deploy rewrites
+`~/apps/consultancy-backend/shared/.env` from the `VPS_ENV_FILE` secret of the
+installation's GitHub environment (`production` / `pilot`). A hand edit on the host therefore only lasts until the next
 deploy, so make the same change in the secret. Rows keep queuing and are drained after
 it is re-enabled. The check keeps running and still reports dead letters.

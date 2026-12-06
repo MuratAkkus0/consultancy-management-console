@@ -1,11 +1,14 @@
-# Production Postgres and Valkey for the consultancy app, in otto_agent's
-# rootless Docker on the VPS. Installed to ~/apps/consultancy-infra/ by
-# deploy/infra/install.sh, which also writes the .env next to it:
+# Postgres and Valkey of ONE installation of the consultancy app, in that
+# installation user's (cmp_<inst>) rootless Docker on the VPS: every
+# installation has its own containers, volumes and passwords (AKK-543).
+# Installed to ~/apps/consultancy-infra/ by deploy/infra/install.sh, which
+# also writes the .env next to it:
 #   POSTGRES_PASSWORD, VALKEY_PASSWORD  generated on the server, never in git
 #                                       or GitHub
+# and exports PG_PORT / VALKEY_PORT from /etc/cmp/installations/<inst>.conf.
 #
-# Both ports are published on 127.0.0.1 only. Ports are recorded in
-# docs/runbooks/vps-deploy.md; change them there too.
+# Both ports are published on 127.0.0.1 only, and nftables lets only the
+# owning user (and root) connect to them (deploy/host/provision.sh).
 # Same major versions as the dev compose.yaml at the repo root.
 name: consultancy-infra
 
@@ -22,7 +25,7 @@ services:
       # pg_dump in consultancy-backup keeps the image's local trust.
       POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
     ports:
-      - "127.0.0.1:15432:5432"
+      - "127.0.0.1:${PG_PORT:?PG_PORT is not set (install.sh reads it from the installation conf)}:5432"
     volumes:
       # postgres 18 images keep PGDATA under /var/lib/postgresql/18/docker.
       - pgdata:/var/lib/postgresql
@@ -56,7 +59,7 @@ services:
     tmpfs:
       - /tmp
     ports:
-      - "127.0.0.1:16379:6379"
+      - "127.0.0.1:${VALKEY_PORT:?VALKEY_PORT is not set (install.sh reads it from the installation conf)}:6379"
     volumes:
       - valkeydata:/data
     healthcheck:

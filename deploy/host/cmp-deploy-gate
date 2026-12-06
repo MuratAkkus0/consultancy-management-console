@@ -1,0 +1,426 @@
+#!/usr/bin/env bash
+#
+# cmp-deploy-gate: the only thing the deploy key can run (AKK-543, F5).
+# Installed by deploy/host/provision.sh as /usr/local/sbin/cmp-deploy-gate
+# (root:root 0755). Design: AKK-530 `fix-plan` §1 "Deploy gate".
+#
+# Two modes, one file, so both sides run exactly the same checks:
+#
+#  1. Gate (no arguments). The forced command of cmp_deploy:
+#       restrict,command="/usr/local/sbin/cmp-deploy-gate" ssh-ed25519 ...
+#     sshd puts what the client asked for into SSH_ORIGINAL_COMMAND. The only
+#     accepted form is
+#       release <inst> <component> <40-hex sha> <web-host> <api-host>
+#     and stdin carries the signed envelope (below). The gate checks the
+#     grammar, the host allowlist in the root-owned
+#     /etc/cmp/installations/<inst>.conf, the detached signature of that
+#     installation (ssh-keygen -Y verify -n cmp-<inst>) and every path in the
+#     release, then hands the verified envelope to mode 2 through the one
+#     sudoers line provision.sh wrote for <inst>. It logs installation, sha and
+#     result to journald (tag cmp-deploy-gate).
+#
+#  2. Apply ("apply <inst> <component> <sha> <web-host> <api-host>"), run by
+#     sudo as cmp_<inst>. Repeats every check (it does not trust the caller),
+#     unpacks the release into ~/apps/consultancy-<component>/releases/<sha>,
+#     writes the signed env file to shared/.env (mode 600) and runs that
+#     release's own deploy script.
+#
+# Envelope (stdin), an uncompressed tar with exactly two regular files:
+#   payload.tgz      signed: manifest, bundle.tgz and optionally env
+#   payload.tgz.sig  ssh-keygen -Y sign -n cmp-<inst> -f <key> payload.tgz
+# manifest is exactly these six lines, so a signature binds the whole command:
+#   cmp-release v1 / inst=<inst> / component=<c> / sha=<sha> /
+#   web_host=<web-host> / api_host=<api-host>
+#
+# Exit codes: 0 deployed; 2 rejected (nothing was unpacked); 3 the release's
+# deploy script failed (it rolls back itself); 1 unexpected error.
+#
+# NEVER use 'set -x' here: the trace would print the env file.
+set -euo pipefail
+umask 077
+export LC_ALL=C
+
+SELF="/usr/local/sbin/cmp-deploy-gate"
+CMP_ETC="/etc/cmp"
+EXPECTED_OWNER=0
+TEST_MODE=""
+# Test mode (deploy/host/test/): honoured only when this file is NOT the
+# installed copy, so nothing on the host can switch it on. sshd passes no
+# client environment beyond AcceptEnv, and sudo resets the environment anyway.
+if [ "${BASH_SOURCE[0]}" != "$SELF" ] && [ -n "${CMP_GATE_TEST_ROOT:-}" ]; then
+  TEST_MODE=1
+  CMP_ETC="$CMP_GATE_TEST_ROOT/etc/cmp"
+  EXPECTED_OWNER="$(id -u)"
+  SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+else
+  PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+fi
+
+DEFAULT_MAX_RELEASE_BYTES=$((512 * 1024 * 1024))
+MAX_ENV_BYTES=65536
+
+WORK=""
+cleanup() {
+  if [ -n "$WORK" ]; then
+    rm -rf "$WORK"
+  fi
+}
+trap cleanup EXIT
+
+# Values are logged only after they passed their check; anything else is
+# logged as "-", so a crafted command cannot inject text into the journal.
+LOG_INST="-" LOG_COMPONENT="-" LOG_SHA="-"
+journal() {
+  logger -t cmp-deploy-gate -p auth.notice -- \
+    "inst=$LOG_INST component=$LOG_COMPONENT sha=$LOG_SHA mode=$MODE result=$1" || true
+}
+
+reject() {
+  echo "cmp-deploy-gate: rejected: $1" >&2
+  journal "rejected:$2"
+  exit 2
+}
+
+is_hostname() {
+  [[ "$1" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$ ]]
+}
+
+# root-owned (uid 0; the test uid in test mode), a regular file, not a
+# symlink, and writable by nobody but its owner.
+trusted_file() {
+  local f="$1" meta
+  if [ ! -f "$f" ] || [ -L "$f" ]; then return 1; fi
+  meta="$(stat -c '%u %a' "$f")" || return 1
+  [ "${meta% *}" = "$EXPECTED_OWNER" ] || return 1
+  # Mode without group/other write: the second-last and last octal digits
+  # must not contain the 2 bit.
+  local mode="${meta#* }"
+  (( (8#$mode & 8#022) == 0 ))
+}
+
+# Reads KEY=value from the conf as data (never sourced).
+conf_get() {
+  sed -n "s/^$1=//p" "$CONF" | tail -n 1
+}
+
+# --- argument checks (both modes) --------------------------------------------
+
+check_args() {
+  local inst="$1" component="$2" sha="$3" web="$4" api="$5"
+
+  [[ "$inst" =~ ^[a-z][a-z0-9]{0,15}$ ]] || reject "installation name" bad-inst
+  LOG_INST="$inst"
+  case "$component" in
+    backend | frontend) ;;
+    *) reject "component must be backend or frontend" bad-component ;;
+  esac
+  LOG_COMPONENT="$component"
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || reject "not a full 40-hex commit sha" bad-sha
+  LOG_SHA="$sha"
+  is_hostname "$web" || reject "web host is not a lower-case host name" bad-host
+  is_hostname "$api" || reject "api host is not a lower-case host name" bad-host
+
+  CONF="$CMP_ETC/installations/$inst.conf"
+  trusted_file "$CONF" || reject "unknown installation (no root-owned $CONF)" unknown-inst
+  trusted_file "$CMP_ETC/allowed_signers" || reject "$CMP_ETC/allowed_signers is missing or not root-owned" no-signers
+
+  # The allowlist: a pilot deploy cannot claim production's host names.
+  [ "$web" = "$(conf_get WEB_HOST)" ] || reject "web host is not on the allowlist of $inst" host-not-allowed
+  [ "$api" = "$(conf_get API_HOST)" ] || reject "api host is not on the allowlist of $inst" host-not-allowed
+
+  CMP_USER="$(conf_get CMP_USER)"
+  [ "$CMP_USER" = "cmp_$inst" ] || [ -n "$TEST_MODE" ] || reject "CMP_USER in $CONF must be cmp_$inst" bad-conf
+  [[ "$CMP_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || reject "CMP_USER in $CONF" bad-conf
+
+  MAX_RELEASE_BYTES="$(conf_get MAX_RELEASE_BYTES)"
+  MAX_RELEASE_BYTES="${MAX_RELEASE_BYTES:-$DEFAULT_MAX_RELEASE_BYTES}"
+  [[ "$MAX_RELEASE_BYTES" =~ ^[0-9]{1,12}$ ]] || reject "MAX_RELEASE_BYTES in $CONF" bad-conf
+}
+
+# --- envelope checks (both modes) --------------------------------------------
+
+# Reads stdin into $WORK/envelope.tar, refusing more than MAX_RELEASE_BYTES.
+read_envelope() {
+  head -c "$((MAX_RELEASE_BYTES + 1))" > "$WORK/envelope.tar"
+  local size
+  size="$(stat -c %s "$WORK/envelope.tar")"
+  [ "$size" -gt 0 ] || reject "empty input (no signed release on stdin)" empty
+  [ "$size" -le "$MAX_RELEASE_BYTES" ] || reject "release larger than $MAX_RELEASE_BYTES bytes" too-large
+}
+
+# list_exact <tar file> <tar flag z or ""> <name...>: the tar holds exactly
+# these members (a trailing "?" marks an optional one), each a regular file,
+# none twice.
+list_exact() {
+  local file="$1" flags="$2" types names name want ok
+  shift 2
+  types="$(tar "-t${flags}vf" "$file" 2> /dev/null | cut -c1 | sort -u)" || return 1
+  [ "$types" = "-" ] || return 1
+  names="$(tar "-t${flags}f" "$file" 2> /dev/null)" || return 1
+  [ -z "$(sort <<< "$names" | uniq -d)" ] || return 1
+  while IFS= read -r name; do
+    ok=""
+    for want in "$@"; do
+      if [ "$name" = "${want%\?}" ]; then ok=1; fi
+    done
+    [ -n "$ok" ] || return 1
+  done <<< "$names"
+  for want in "$@"; do
+    case "$want" in *\?) continue ;; esac
+    grep -qxF -- "$want" <<< "$names" || return 1
+  done
+}
+
+# Lexically resolves a relative path (no symlinks followed). Prints the
+# normalised path, or fails if it climbs above the start.
+normalise() {
+  local path="$1" part out=()
+  local IFS=/
+  for part in $path; do
+    case "$part" in
+      "" | .) ;;
+      ..)
+        [ "${#out[@]}" -gt 0 ] || return 1
+        unset 'out[${#out[@]}-1]'
+        ;;
+      *) out+=("$part") ;;
+    esac
+  done
+  printf '%s' "${out[*]}"
+}
+
+# Every member of the release bundle: a regular file, a directory or a
+# symlink that stays inside the tree. No absolute path, no ".." component, no
+# hard link, device, FIFO, or name with an escaped (non-printable) character.
+check_bundle_paths() {
+  local bundle="$1" names line type rest name target dir links=()
+  names="$(tar -tzf "$bundle" 2>/dev/null)" || reject "release bundle is not a readable tar.gz" bad-bundle
+  [ -n "$names" ] || reject "release bundle is empty" bad-bundle
+  while IFS= read -r name; do
+    case "$name" in
+      /*) reject "absolute path in the release" path-absolute ;;
+      *\\*) reject "escaped character in a path of the release" path-escaped ;;
+    esac
+    if [[ "$name" =~ (^|/)\.\.(/|$) ]]; then
+      reject "'..' in a path of the release" path-traversal
+    fi
+  done <<< "$names"
+
+  while IFS= read -r line; do
+    type="${line:0:1}"
+    case "$type" in
+      - | d) ;;
+      l)
+        # "lrwxrwxrwx u/g 0 date time name -> target". Names were checked
+        # above; take the part after the date/time columns.
+        rest="$(sed -E 's/^([^ ]+ +){5}//' <<< "$line")"
+        name="${rest%% -> *}"
+        target="${rest#* -> }"
+        [ "$name" != "$rest" ] || reject "unreadable symlink entry in the release" bad-symlink
+        case "$target" in
+          /*) reject "symlink to an absolute path in the release" symlink-outside ;;
+        esac
+        dir="$(dirname "$name")"
+        normalise "$dir/$target" > /dev/null || reject "symlink pointing outside the release" symlink-outside
+        links+=("$(normalise "$name")")
+        ;;
+      h) reject "hard link in the release" hardlink ;;
+      *) reject "special file (type '$type') in the release" special-file ;;
+    esac
+  done < <(tar -tvzf "$bundle" 2>/dev/null)
+
+  # No member may lie below a symlink of the same release. The check above is
+  # lexical, so a chain like "d/l -> .." then "d/l/l2 -> .." looks inside but
+  # resolves above the release root, and tar would write "d/l/l2/x" through
+  # it before any later check could run.
+  if [ "${#links[@]}" -gt 0 ]; then
+    local link path
+    while IFS= read -r name; do
+      path="$(normalise "$name")" || reject "'..' in a path of the release" path-traversal
+      for link in "${links[@]}"; do
+        case "$path" in
+          "$link"/*) reject "a path of the release runs through a symlink" path-through-symlink ;;
+        esac
+      done
+    done <<< "$names"
+  fi
+}
+
+# Verifies the envelope in $WORK and unpacks payload into $WORK/payload/.
+verify_envelope() {
+  local inst="$1" component="$2" sha="$3" web="$4" api="$5"
+
+  list_exact "$WORK/envelope.tar" "" payload.tgz payload.tgz.sig ||
+    reject "input must be a tar holding exactly payload.tgz and payload.tgz.sig" bad-envelope
+  mkdir "$WORK/env-x"
+  tar -xf "$WORK/envelope.tar" -C "$WORK/env-x" --no-same-owner --no-same-permissions payload.tgz payload.tgz.sig ||
+    reject "envelope could not be unpacked" bad-envelope
+
+  # Each installation has its own key and namespace: an artefact signed for
+  # the pilot does not verify as prod, and vice versa.
+  if ! ssh-keygen -Y verify -f "$CMP_ETC/allowed_signers" -I "cmp-$inst" -n "cmp-$inst" \
+    -s "$WORK/env-x/payload.tgz.sig" < "$WORK/env-x/payload.tgz" > /dev/null 2>&1; then
+    reject "signature does not verify for cmp-$inst" bad-signature
+  fi
+
+  list_exact "$WORK/env-x/payload.tgz" z manifest bundle.tgz env? ||
+    reject "payload must hold manifest, bundle.tgz and optionally env" bad-payload
+  mkdir "$WORK/payload"
+  tar -xzf "$WORK/env-x/payload.tgz" -C "$WORK/payload" --no-same-owner --no-same-permissions ||
+    reject "payload could not be unpacked" bad-payload
+  rm -rf "$WORK/env-x" "$WORK/envelope.tar"
+
+  local expected
+  expected="$(printf 'cmp-release v1\ninst=%s\ncomponent=%s\nsha=%s\nweb_host=%s\napi_host=%s' \
+    "$inst" "$component" "$sha" "$web" "$api")"
+  [ "$(cat "$WORK/payload/manifest")" = "$expected" ] ||
+    reject "signed manifest does not match the command" manifest-mismatch
+  if [ -e "$WORK/payload/env" ]; then
+    [ "$(stat -c %s "$WORK/payload/env")" -le "$MAX_ENV_BYTES" ] || reject "env file too large" bad-env
+  fi
+
+  check_bundle_paths "$WORK/payload/bundle.tgz"
+}
+
+# --- mode 1: gate --------------------------------------------------------------
+
+# The gate keeps the original signed envelope for the apply step, so it is
+# read once and verified from a copy.
+run_gate_main() {
+  local cmd="${SSH_ORIGINAL_COMMAND:-}" words rc
+  [[ "$cmd" =~ ^[a-z0-9.-]+( [a-z0-9.-]+)*$ ]] ||
+    reject "only 'release <inst> <component> <sha> <web-host> <api-host>' is accepted" bad-command
+  read -r -a words <<< "$cmd"
+  { [ "${#words[@]}" -eq 6 ] && [ "${words[0]}" = release ]; } ||
+    reject "only 'release <inst> <component> <sha> <web-host> <api-host>' is accepted" bad-command
+
+  check_args "${words[@]:1}"
+  WORK="$(mktemp -d "${TMPDIR:-/tmp}/cmp-gate.XXXXXX")"
+  read_envelope
+  cp "$WORK/envelope.tar" "$WORK/original.tar"
+  verify_envelope "${words[@]:1}"
+  echo "cmp-deploy-gate: signature, manifest and paths verified (${words[1]} ${words[2]} ${words[3]})."
+  journal verified
+
+  # The one sudoers line for this installation (provision.sh):
+  #   cmp_deploy ALL=(cmp_<inst>) NOPASSWD: /usr/local/sbin/cmp-deploy-gate apply <inst> *
+  rc=0
+  # The redirect runs as cmp_deploy on purpose: the file is in its own 700
+  # temp directory, and the apply step only gets the bytes.
+  # shellcheck disable=SC2024
+  sudo -n -u "$CMP_USER" -- "$SELF" apply "${words[@]:1}" < "$WORK/original.tar" || rc=$?
+  case "$rc" in
+    0) journal ok ;;
+    2) journal "rejected-by-apply" ;;
+    *) journal "failed:$rc" ;;
+  esac
+  exit "$rc"
+}
+
+# --- mode 2: apply (as cmp_<inst>) --------------------------------------------
+
+run_apply() {
+  [ "$#" -eq 5 ] || reject "apply takes exactly 5 arguments" bad-command
+  check_args "$@"
+  local inst="$1" component="$2" sha="$3" web="$4" api="$5"
+
+  [ "$(id -u)" -ne 0 ] || reject "apply must not run as root" bad-user
+  [ "$(id -un)" = "$CMP_USER" ] || reject "apply must run as $CMP_USER" bad-user
+
+  # sudo resets the environment; rebuild what the deploy scripts need.
+  if [ -n "$TEST_MODE" ]; then
+    HOME="$CMP_GATE_TEST_ROOT/home/$inst"
+  else
+    HOME="$(getent passwd "$CMP_USER" | cut -d: -f6)"
+  fi
+  if [ -z "$HOME" ] || [ ! -d "$HOME" ]; then reject "no home directory for $CMP_USER" bad-user; fi
+  export HOME PATH USER="$CMP_USER" LOGNAME="$CMP_USER"
+  XDG_RUNTIME_DIR="/run/user/$(id -u)"
+  export XDG_RUNTIME_DIR
+  # sudo keeps the caller's working directory (cmp_deploy's home, which this
+  # user cannot read).
+  cd "$HOME"
+
+  mkdir -p "$HOME/.cache"
+  WORK="$(mktemp -d "$HOME/.cache/cmp-apply.XXXXXX")"
+  read_envelope
+  verify_envelope "$@"
+
+  # Only now the user's own bin directory: the checks above ran with the fixed
+  # system PATH, so files this user owns could not influence them (Aegis N1).
+  if [ -z "$TEST_MODE" ]; then
+    PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+    export PATH
+  fi
+
+  local app_root="$HOME/apps/consultancy-$component"
+  local releases="$app_root/releases" release_dir="$app_root/releases/$sha" staging
+  mkdir -p "$releases" "$app_root/shared"
+  chmod 700 "$app_root" "$app_root/shared"
+
+  staging="$(mktemp -d "$releases/.staging-$sha.XXXXXX")"
+  tar -xzf "$WORK/payload/bundle.tgz" -C "$staging" --no-same-owner --no-same-permissions ||
+    { rm -rf "$staging"; reject "release bundle could not be unpacked" bad-bundle; }
+
+  # Second line of defence: after unpacking, no symlink may resolve outside
+  # the staging tree.
+  local link resolved staging_real
+  staging_real="$(readlink -f "$staging")"
+  while IFS= read -r -d '' link; do
+    resolved="$(readlink -m "$link")"
+    case "$resolved" in
+      "$staging_real" | "$staging_real"/*) ;;
+      *) rm -rf "$staging"; reject "symlink pointing outside the release" symlink-outside ;;
+    esac
+  done < <(find "$staging" -type l -print0)
+
+  # A redeploy of the same sha keeps that directory (and the node_modules a
+  # running backend loads from); the new files are copied over it.
+  if [ -d "$release_dir" ]; then
+    cp -a "$staging/." "$release_dir/"
+    rm -rf "$staging"
+  else
+    mv "$staging" "$release_dir"
+  fi
+  echo "Release unpacked to $release_dir"
+
+  if [ -f "$WORK/payload/env" ]; then
+    install -m 600 "$WORK/payload/env" "$app_root/shared/.env.tmp"
+    mv "$app_root/shared/.env.tmp" "$app_root/shared/.env"
+    echo "Environment file written ($(grep -cE '^[A-Z]' "$app_root/shared/.env" || true) keys)."
+  fi
+
+  local script
+  case "$component" in
+    backend) script="$release_dir/deploy/remote-release.sh" ;;
+    frontend) script="$release_dir/.deploy/remote-release.sh" ;;
+  esac
+  if [ ! -f "$script" ] || [ -L "$script" ]; then
+    reject "the release has no deploy script ($script)" no-script
+  fi
+
+  rm -rf "$WORK"
+  WORK=""
+  local rc=0
+  CMP_INSTALLATION="$inst" CMP_CONF="$CONF" bash "$script" "$sha" "$web" "$api" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "cmp-deploy-gate: the release's deploy script failed (exit $rc)." >&2
+    journal "failed:script-$rc"
+    exit 3
+  fi
+  journal ok
+}
+
+# --- main ----------------------------------------------------------------------
+
+if [ "$#" -eq 0 ]; then
+  MODE=gate
+  run_gate_main
+elif [ "$1" = apply ]; then
+  MODE=apply
+  shift
+  run_apply "$@"
+else
+  MODE=gate
+  reject "unexpected arguments" bad-command
+fi

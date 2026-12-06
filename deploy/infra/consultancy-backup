@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 #
-# Daily local backup of the consultancy production database. Runs as
-# otto_agent from consultancy-backup.service (a systemd user unit), and once
-# more before every migration from deploy/remote-release.sh.
+# Daily local backup of one installation's consultancy database. Runs as that
+# installation's user cmp_<inst> from consultancy-backup.service (a systemd
+# user unit), and once more before every migration from
+# deploy/remote-release.sh. Everything it uses is in that user's home (dumps,
+# ledger, backup-s3.env with that installation's own IAM key), and the bucket
+# must be the one named in /etc/cmp/installations/<inst>.conf (AKK-543, Aegis
+# F6.1): one installation's backups never reach another's bucket.
 #
 # Every verified dump is kept locally for 14 days AND copied off the host to
 # S3 (backups/postgres/ in the app bucket, SSE-S3, expired by a 14-day bucket
@@ -29,6 +33,15 @@ S3_ENV="${CONSULTANCY_BACKUP_S3_ENV:-$HOME/apps/consultancy-infra/backup-s3.env}
 LEDGER="${CONSULTANCY_ERASURE_LEDGER:-$HOME/state/erasure-ledger.jsonl}"
 LEDGER_S3_PREFIX="ledger/"
 KEEP_DAYS=14
+# The root-owned installation conf (deploy/host/provision.sh). Its S3_BUCKET is
+# the only bucket this run may write to.
+RUN_USER="$(id -un)"
+INSTALLATION_CONF="${CONSULTANCY_BACKUP_CONF:-/etc/cmp/installations/${RUN_USER#cmp_}.conf}"
+
+if [ "$(id -u)" -eq 0 ]; then
+  echo "Run as the installation user (cmp_<inst>), never as root." >&2
+  exit 1
+fi
 
 # Dumps hold personal data: nothing here is readable by anyone else.
 umask 077
@@ -71,6 +84,18 @@ load_s3_config() {
     [[ ! "$S3_PREFIX" =~ ^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*/$ ]] ||
     [ -z "$(s3_key AWS_ACCESS_KEY_ID)" ] || [ -z "$(s3_key AWS_SECRET_ACCESS_KEY)" ]; then
     echo "$S3_ENV needs AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, BACKUP_S3_BUCKET, BACKUP_S3_REGION and BACKUP_S3_PREFIX (ending in /)." >&2
+    return 1
+  fi
+  # An installation user must have its conf, and the conf names its bucket.
+  local conf_bucket=""
+  if [ -r "$INSTALLATION_CONF" ]; then
+    conf_bucket="$(sed -n 's/^S3_BUCKET=//p' "$INSTALLATION_CONF" | tail -n 1)"
+  elif [[ "$RUN_USER" == cmp_* ]]; then
+    echo "$INSTALLATION_CONF is missing: cannot check which bucket belongs to this installation." >&2
+    return 1
+  fi
+  if [ -n "$conf_bucket" ] && [ "$conf_bucket" != "$S3_BUCKET" ]; then
+    echo "BACKUP_S3_BUCKET in $S3_ENV is not this installation's bucket ($INSTALLATION_CONF); nothing uploaded." >&2
     return 1
   fi
 }

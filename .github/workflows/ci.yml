@@ -138,11 +138,32 @@ jobs:
       - uses: actions/checkout@v6
       - name: Install shellcheck if missing
         run: command -v shellcheck >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends shellcheck; }
-      - run: shellcheck deploy/ci-runner/start.sh deploy/ci-runner/check-hook.sh deploy/ci-runner/job-started-hook.sh deploy/ci-runner/test-job-started-hook.sh deploy/remote-release.sh deploy/infra/install.sh deploy/infra/consultancy-backup deploy/infra/test/consultancy-backup.test.sh
+      - run: shellcheck deploy/ci-runner/start.sh deploy/ci-runner/check-hook.sh deploy/ci-runner/job-started-hook.sh deploy/ci-runner/test-job-started-hook.sh deploy/remote-release.sh deploy/health-snapshot.sh deploy/infra/install.sh deploy/infra/consultancy-backup deploy/infra/test/consultancy-backup.test.sh deploy/host/cmp-deploy-gate deploy/host/cmp-health deploy/host/cmp-caddy-site deploy/host/provision.sh deploy/host/test/*.test.sh deploy/aws/test/templates.test.sh deploy/test/workflow-guards.test.sh
       # Ledger copy of the nightly backup (AKK-542): fake docker and curl, no
       # network, no AWS.
       - name: consultancy-backup ledger tests
         run: bash deploy/infra/test/consultancy-backup.test.sh
+      # Host access separation (AKK-543, F5 / item 4): the deploy gate with
+      # real ssh-keygen signatures, the operator status command, provision.sh
+      # with fake system commands, and the AWS policy templates. No root, no
+      # network. ssh-keygen and python3 are on ubuntu-latest and the runner image.
+      - name: Install ssh-keygen and python3 if missing
+        run: |
+          if ! command -v ssh-keygen >/dev/null || ! command -v python3 >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends openssh-client python3
+          fi
+      - name: cmp-deploy-gate tests
+        run: bash deploy/host/test/cmp-deploy-gate.test.sh
+      - name: cmp-health and health snapshot tests
+        run: bash deploy/host/test/cmp-health.test.sh
+      - name: provision.sh tests
+        run: bash deploy/host/test/provision.test.sh
+      - name: cmp-caddy-site tests
+        run: bash deploy/host/test/cmp-caddy-site.test.sh
+      - name: Deploy workflow guard tests
+        run: bash deploy/test/workflow-guards.test.sh
+      - name: AWS template tests
+        run: bash deploy/aws/test/templates.test.sh
       # The runner's fork guard against synthetic event payloads (AKK-554, C1).
       - name: Test the runner's job-started hook
         run: bash deploy/ci-runner/test-job-started-hook.sh

@@ -1,9 +1,9 @@
-# systemd USER unit for otto_agent: ~/.config/systemd/user/consultancy-backend.service
-# Installed and updated by deploy/remote-release.sh. Linger is on for otto_agent,
+# systemd USER unit for the installation user cmp_<inst>: ~/.config/systemd/user/consultancy-backend.service
+# Installed and updated by deploy/remote-release.sh. Linger is on for that user,
 # so the service starts at boot without a login session.
 [Unit]
 Description=Consultancy Backend API
-# Postgres and Valkey run in otto_agent's rootless Docker (deploy/infra).
+# Postgres and Valkey run in the installation user's rootless Docker (deploy/infra).
 Wants=docker.service
 After=docker.service
 
