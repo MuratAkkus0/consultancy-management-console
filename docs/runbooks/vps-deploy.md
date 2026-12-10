@@ -534,9 +534,18 @@ part of v1.
 4. Take a fresh backup, then `node dist/jobs/passport-backfill.js
    --clear-plaintext` (irreversible: sets `passport_number` to NULL, but only
    after it re-runs the verification and finds it clean).
-5. Only then deploy the second migration (drops `passport_number`). Until
-   step 4, rolling back the release loses nothing. Old plaintext can remain
-   in dumps for up to 14 days after the drop (AVV).
+5. Only then deploy the second migration (drops `passport_number`). Old
+   plaintext can remain in dumps for up to 14 days after the drop (AVV).
+
+**Rollback caveat.** Every save on the new release writes
+`passport_number = NULL` and keeps the value only in `passport_number_enc`.
+Rolling back to a release from before AKK-809, even before step 4, therefore
+shows **no** passport number for every student whose number was saved or
+changed on the new release. Nothing is lost: the value is still encrypted in
+the database and comes back when the new release is deployed again. Do not
+let anyone edit passport numbers on the old release: its plaintext and the
+encrypted value would then disagree. Treat a rollback as "passport numbers
+temporarily hidden", not as "loses nothing".
 
 **Key handling.** The key file/env entry is mode 0600, owned by the
 installation user, and is excluded from database dumps, the off-host copy,
