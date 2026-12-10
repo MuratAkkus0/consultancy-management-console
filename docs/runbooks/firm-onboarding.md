@@ -1,6 +1,7 @@
 # Firm onboarding: documents in the firm's own S3 bucket (AKK-811)
 
-Design: AKK-807 `design` (A1, A4, A5, 3a) and `design-b` (B4). App side:
+Design: AKK-807 `design` (A1, A4, A5, 3a), `design-b` (B4) and
+`design-addendum-aegis` (Aegis review AKK-812; it wins where they differ). App side:
 AKK-810 (storage provider, `STORAGE_MODE=firm`). This runbook is the kit we
 use in a short call with a customer firm so that its student documents live
 in **the firm's own AWS account** and our installation only gets narrow,
@@ -9,7 +10,7 @@ revocable access.
 | File | What |
 |---|---|
 | `deploy/aws/firm/firm-bucket.cfn.yaml` | CloudFormation template the **firm** deploys in its own account: bucket + access role |
-| `deploy/aws/test/templates.test.sh` | CI: cfn-lint, no wildcard resource, role only on `private/*`, trust = broker + ExternalId, region fixed, no account id or key in the kit |
+| `deploy/aws/test/templates.test.sh` | CI: cfn-lint, no wildcard resource, role only on `private/*`, trust = exact broker user + ExternalId, sessions 1 h, old versions <= 7 days, ACLs disabled (BucketOwnerEnforced), public access blocked, TLS only, region fixed, no account id or key in the kit; 25 known-bad variants must fail |
 | `deploy/aws/test/check_firm_template.py` | the structural checks used by the test above |
 
 Rules that hold for every step:
@@ -27,8 +28,10 @@ Rules that hold for every step:
 
 ## What the template creates
 
-Parameters: `BrokerPrincipalArn`, `ExternalId`, `WebHost`, `RetentionDays`
-(default 1095 = 3 years, `0` = off), `AccessEnabled` (default `true`).
+Parameters: `BrokerPrincipalArn` (the exact ARN of our broker **IAM user**;
+roles, account root and wildcards are rejected), `ExternalId`, `WebHost`,
+`RetentionDays` (default 1095 = 3 years, `0` = off), `NoncurrentVersionDays`
+(1-7, default 7), `AccessEnabled` (default `true`).
 The stack can only be created in `eu-central-1` (a stack rule rejects any
 other region).
 
@@ -37,7 +40,8 @@ other region).
   encryption SSE-S3 (`AES256`, bucket key), versioning on, bucket policy
   denies plain HTTP and TLS older than 1.2, CORS only for
   `https://<WebHost>` (POST/GET/HEAD, for direct browser uploads).
-- **Lifecycle on `private/`**: old (noncurrent) versions expire after 27 days,
+- **Lifecycle on `private/`**: old (noncurrent) versions expire after
+  `NoncurrentVersionDays` (at most 7 days, Aegis),
   expired delete markers are removed, unfinished multipart uploads are
   aborted after 1 day, and the optional **backstop** deletes any object
   `RetentionDays` after upload (design B4). The backstop catches a stopped
@@ -45,12 +49,14 @@ other region).
   longer than the longest case plus the installation's document retention
   period (default 90 days after case closure, up to 730).
 - **Role `consultancy-platform-documents`** (fixed name, so re-granting gives
-  the same ARN): only our broker principal may assume it, and only with the
+  the same ARN): only our broker user (exact ARN) may assume it, and only with the
   firm's `ExternalId`; sessions last at most 1 hour. Permissions:
   `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject`, `s3:DeleteObjectVersion`
   on `<bucket>/private/*`; `s3:ListBucket` on the bucket with prefix
-  `private/` only (so a missing object is a 404, not a 403);
-  `s3:GetBucketLocation`. No `*` resource, no other bucket, no KMS, no IAM.
+  `private/` only (so a missing object is a 404, not a 403). No
+  `s3:GetBucketLocation`: the app's AWS SDK v3 client is created with an
+  explicit region (`FIRM_S3_REGION`) and never asks for the bucket region.
+  No `*` resource, no other bucket, no KMS, no IAM.
 - **Outputs**: `BucketName`, `Region`, `RoleArn`.
 
 One stack per firm account (the role name is fixed).
@@ -72,7 +78,9 @@ One stack per firm account (the role name is fixed).
    ```
 
    Treat it like a password: it goes to the firm contact once (by a private
-   channel, not in a ticket) and into `VPS_ENV_FILE`. Nowhere else.
+   channel, not in a ticket) and into `VPS_ENV_FILE`. Nowhere else. The app
+   never logs or echoes it (errors, `/health`), and the env file on the host
+   is mode `0600`.
 5. Note the installation's web host (`APP_WEB_HOST`), for example
    `app.<firm-domain>`.
 6. Agree `RetentionDays` with the firm (default 1095). The firm is the
@@ -103,8 +111,9 @@ FIRM_S3_BUCKET=<BucketName output>
 FIRM_S3_REGION=eu-central-1
 FIRM_S3_ROLE_ARN=<RoleArn output>
 FIRM_S3_EXTERNAL_ID=<the ExternalId>
-# In firm mode AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY are the broker
-# identity's key (see the proposal below), not a bucket user's key.
+# Plus the broker user's key as a SEPARATE credential set (variable names
+# from AKK-810's env example). AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY stay
+# the own-bucket key for documents stored before the switch (design A6).
 ```
 
 Existing installations keep `STORAGE_MODE=own` (our bucket, the default)
@@ -130,11 +139,14 @@ migration script from AKK-810 (dry run first); it is not part of this call.
    file opens; the download URL points at the firm's bucket.
 5. Delete the document in the app (or let the deletion worker run). Expect:
    the object disappears from the firm's normal listing; with "Show versions"
-   the firm sees a delete marker and the old version (removed after 27 days
-   by the lifecycle).
+   the firm sees a delete marker and the old version (removed after
+   `NoncurrentVersionDays`, at most 7 days, by the lifecycle).
 6. The firm checks, in the S3 console, Permissions tab: "Block all public
-   access: On", bucket policy present, and the bucket is not public.
-7. Delete the test student account (and its data) from the installation.
+   access: On", "Object Ownership: Bucket owner enforced (ACLs disabled)",
+   bucket policy present (denies non-TLS), and the bucket is not public.
+7. Recommend that the firm turns on **CloudTrail data events** for this
+   bucket (see "Firm's audit trail" below).
+8. Delete the test student account (and its data) from the installation.
 
 Result to record on the onboarding task: date, installation, the three checks
 (self-check `ok`, upload/download, delete) as pass/fail. No bucket name,
@@ -153,6 +165,8 @@ ARN or ExternalId in the task.
 - [ ] `/health` storage state `ok`
 - [ ] Synthetic upload, download, delete pass; firm saw the object and the delete marker
 - [ ] Test account and its data deleted
+- [ ] Firm advised to enable CloudTrail data events on the bucket
+- [ ] Broker key rotation date (90 days from creation) recorded on the task
 - [ ] Firm knows how to revoke and re-grant
 - [ ] Result recorded on the task (no identifiers)
 
@@ -169,12 +183,16 @@ The firm can end our access at any time, without asking us:
 
 What the app does (design A4):
 
-- Within at most one credential lifetime (1 hour; usually at the next
-  5-minute re-probe) AssumeRole returns `AccessDenied` and the storage state
-  becomes `revoked`. A timeout or AWS 5xx is `degraded` instead and is retried
-  with backoff.
+- Within at most one credential lifetime (1 hour; usually within two
+  5-minute re-probes) the storage state changes:
+  - **`revoked`** only after **two consecutive** probes get `AccessDenied` on
+    AssumeRole (one denial alone does not flip the state).
+  - **`degraded`** if AssumeRole still works but S3 denies the call (the firm
+    narrowed the role policy); the admin message says so specifically. A
+    timeout or AWS 5xx is also `degraded` and is retried with backoff.
 - While `revoked`: upload and download requests return **HTTP 503
-  `STORAGE_UNAVAILABLE`** with a plain message. Everything else in the app
+  `STORAGE_UNAVAILABLE`** with a generic message. The response never contains
+  a role ARN, bucket name or account id. Everything else in the app
   (login, messages, applications, appointments) keeps working.
 - **No fallback to our bucket**: new files are never stored in our account
   instead.
@@ -183,12 +201,18 @@ What the app does (design A4):
 - Queued deletions (retention, user erasure) are kept and retried with a long
   backoff; they do not count toward the dead-letter limit. The alert says
   "storage revoked". The admin sees a banner; the health snapshot alerts Relay.
+- **Erasure while revoked:** the database rows are deleted at once; the
+  deletion queue keeps the object key and bucket; the erasure ledger records
+  "storage deletion pending". If the state stays `revoked` for more than
+  **7 days**, Relay gets a second alert.
 - While access is revoked **our retention deletions cannot run** in the firm's
   bucket. The firm's lifecycle backstop (`RetentionDays`) still deletes old
   objects. This is stated in the AVV.
 
 Relay's action on a `revoked` alert: confirm with the firm (through Jarvis)
-that the revocation was intended; do not try to work around it.
+that the revocation was intended; do not try to work around it. After 7 days
+revoked: tell Jarvis that erasures are pending in the firm's bucket, so the
+firm can delete those objects itself or re-grant access.
 
 ## Re-granting access
 
@@ -197,13 +221,32 @@ that the revocation was intended; do not try to work around it.
   with the same name and ARN.
 - After the emergency way (role deleted by hand): Update the stack with
   `AccessEnabled=false`, then update again with `AccessEnabled=true`.
+- If the firm only narrowed the role policy (state `degraded`), it restores
+  the stack's template ("Use existing template", same parameters) or removes
+  its hand-made change; drift detection on the stack shows the difference.
 - Nothing changes on our side. At the next re-probe (at most 5 minutes) the
-  state is `ok`, uploads and downloads work, queued deletions drain.
+  state is `ok`, uploads and downloads work, queued deletions drain, and the
+  ledger's "storage deletion pending" entries are completed.
 - Check: `/health` storage state `ok`; the alert clears.
 
 If the firm wants a **new** ExternalId (for example it was leaked), we
 generate one, the firm updates the stack with it, and we update
 `VPS_ENV_FILE` and deploy. Between the two steps uploads return 503.
+
+## Firm's audit trail (advice to the firm)
+
+We recommend that the firm turns on **CloudTrail data events** for the
+document bucket (S3 data events, read and write, for this bucket only), in
+addition to the management events CloudTrail records by default. Then the
+firm sees every `GetObject`, `PutObject` and `DeleteObject` our role makes,
+and every `AssumeRole` call with our broker user ARN. Data events are billed
+by AWS in the firm's account (price per event; amount unknown to us); the firm
+decides. This is advice, not a condition for onboarding.
+
+Monitoring on our side: alerting on `AssumeRole` from unexpected source IPs
+needs CloudTrail in **our** AWS account. That is a new service in our account
+and needs Murat's recorded authorization; until then it does not exist. The
+firm's own CloudTrail (above) shows the source IP of every call.
 
 ## Ending the contract
 
@@ -219,11 +262,14 @@ Status: **proposal only.** Nothing has been created. Creating it is a change
 in our AWS account and needs Murat's recorded authorization (design A1/A5).
 Aegis reviews it with the role policy.
 
-- **One broker per installation**: IAM user `consultancy-<installation>-broker`
-  under path `/app/`, like the existing per-installation app and backup users
-  (`aws-installation-bucket.md`). One firm per installation, so a leaked
-  broker key reaches only that firm's role.
-- **Only `sts:AssumeRole`, only on that firm's role.** Inline policy:
+- **One dedicated broker user per installation**: IAM user
+  `consultancy-<installation>-broker` under path `/app/`. It is a **new**
+  user: never the installation's existing app (bucket) user or backup user,
+  and existing AWS keys never become broker credentials (Aegis). One firm per
+  installation, so a leaked broker key reaches only that firm's role. The
+  firm's trust policy names this user's exact ARN.
+- **Only `sts:AssumeRole`, only on that firm's exact role ARN.** One inline
+  policy:
 
   ```json
   {
@@ -239,22 +285,39 @@ Aegis reviews it with the role policy.
   }
   ```
 
-  No S3, no IAM, no other STS action, no `*` resource, no managed policy.
+  No S3, no IAM, no other STS action, no `*` resource, no wildcard in the
+  ARN, no managed policy.
   The role ARN is filled in when the firm sends its outputs; until then the
   user can assume nothing.
 - **Order:** create the user (without the policy, or with the policy and a
   placeholder that matches nothing) **before** the call, because the firm's
   trust policy must name an existing principal. Add the firm's role ARN after
   the call.
+- **Two credential sets in `firm` mode** (design A6, Aegis): the
+  installation keeps its existing own-bucket key for documents stored before
+  the switch (legacy rows), and gets the broker key as a **separate** set for
+  the firm bucket. The env variable names for the broker set are defined by
+  AKK-810 (see its env example); they are never the same variables as the
+  own-bucket key.
 - **Credential:** netcup has no instance metadata, so the broker still needs
   one long-lived access key (design A1, option a). It goes only into
-  `VPS_ENV_FILE` as `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`; never into a
-  task, comment or document. Rotate it when a person with access leaves and at
-  least yearly. Every use shows up as `AssumeRole` in the firm's CloudTrail
-  with our broker ARN and the ExternalId check.
+  `VPS_ENV_FILE`; never into a task, comment or document. The host env file
+  is mode `0600`.
+- **Key rotation every 90 days** (Aegis), and at once when a person with
+  access leaves or a leak is suspected:
+  1. Create a second access key for the broker user (IAM allows two).
+  2. Put the new key into `VPS_ENV_FILE` and deploy (authorized deploy).
+  3. Check `/health` storage state `ok` and, in IAM, "last used" on the new
+     key.
+  4. Deactivate the old key; after one day without errors, delete it.
+  5. Record the date (never the key id) and the next due date on the task.
+  The firm needs to do nothing: the role trusts the user, not the key.
+- Every use shows up as `AssumeRole` in the firm's CloudTrail with our broker
+  ARN and the ExternalId check.
 - **Later (option b):** IAM Roles Anywhere with a host certificate gives
   short-lived credentials instead of a stored key (about 1-2 days of work,
-  risks unknown). Not part of this kit.
+  risks unknown). Not part of this kit; **revisit before the second firm**
+  (Aegis).
 - Cost in our account: IAM users and STS calls have no AWS charge as far as
   we know; exact pricing not verified (unknown).
 

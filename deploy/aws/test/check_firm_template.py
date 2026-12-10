@@ -25,9 +25,18 @@ OBJECT_ACTIONS = {
     "s3:DeleteObject",
     "s3:DeleteObjectVersion",
 }
-ALLOWED_ROLE_ACTIONS = OBJECT_ACTIONS | {"s3:ListBucket", "s3:GetBucketLocation"}
+# No s3:GetBucketLocation: the SDK v3 client has an explicit region (Aegis, AKK-812).
+ALLOWED_ROLE_ACTIONS = OBJECT_ACTIONS | {"s3:ListBucket"}
+MAX_SESSION_SECONDS = 3600
+MAX_NONCURRENT_DAYS = 7
 ALLOWED_TYPES = {"AWS::S3::Bucket", "AWS::S3::BucketPolicy", "AWS::IAM::Role"}
-REQUIRED_PARAMS = {"BrokerPrincipalArn", "ExternalId", "WebHost", "RetentionDays"}
+REQUIRED_PARAMS = {
+    "BrokerPrincipalArn",
+    "ExternalId",
+    "WebHost",
+    "RetentionDays",
+    "NoncurrentVersionDays",
+}
 REQUIRED_OUTPUTS = {"BucketName", "Region", "RoleArn"}
 
 
@@ -101,10 +110,25 @@ def check(text):
         rx = re.compile(pattern)
         if rx.fullmatch("arn:aws:iam::%s:root" % acct) or rx.fullmatch("*"):
             problems.append("BrokerPrincipalArn accepts an account root or '*'")
+        # Aegis (AKK-812): the trust principal is the exact broker USER ARN.
+        if rx.fullmatch("arn:aws:iam::%s:role/platform-broker" % acct):
+            problems.append("BrokerPrincipalArn accepts a role, not only the broker user")
+        if rx.fullmatch("arn:aws:iam::%s:user/*" % acct):
+            problems.append("BrokerPrincipalArn accepts a wildcard user")
         if not rx.fullmatch("arn:aws:iam::%s:user/platform-broker" % acct):
             problems.append("BrokerPrincipalArn rejects a plain IAM user ARN")
     except re.error:
         problems.append("BrokerPrincipalArn has no valid AllowedPattern")
+
+    # Old versions expire within 7 days: the parameter cannot go higher.
+    ncv = params.get("NoncurrentVersionDays", {})
+    try:
+        if not 1 <= int(ncv.get("MinValue", 0)) <= int(ncv.get("MaxValue", 10**6)) <= MAX_NONCURRENT_DAYS:
+            problems.append("NoncurrentVersionDays not bounded to 1..%d" % MAX_NONCURRENT_DAYS)
+        if not 1 <= int(ncv.get("Default", 0)) <= MAX_NONCURRENT_DAYS:
+            problems.append("NoncurrentVersionDays default above %d" % MAX_NONCURRENT_DAYS)
+    except (TypeError, ValueError):
+        problems.append("NoncurrentVersionDays bounds are not numbers")
 
     # Region fixed to Frankfurt: a stack rule, and no other region named anywhere.
     region_rule = False
@@ -153,6 +177,11 @@ def check(text):
         props = resources[name].get("Properties", {})
         if props.get("ManagedPolicyArns"):
             problems.append(name + ": has managed policies")
+        try:
+            if int(props.get("MaxSessionDuration", 0)) != MAX_SESSION_SECONDS:
+                problems.append(name + ": MaxSessionDuration is not %d" % MAX_SESSION_SECONDS)
+        except (TypeError, ValueError):
+            problems.append(name + ": MaxSessionDuration is not a number")
         trust = as_list(props.get("AssumeRolePolicyDocument", {}).get("Statement"))
         if len(trust) != 1:
             problems.append(name + ": trust policy must have exactly one statement")
@@ -189,8 +218,6 @@ def check(text):
                     )
                     if not prefixes or any(not str(x).startswith("private/") for x in prefixes):
                         problems.append(name + ": ListBucket not limited to prefix private/")
-                if "s3:GetBucketLocation" in acts and res != [BUCKET_ARN]:
-                    problems.append(name + ": GetBucketLocation on another resource")
         if seen != ALLOWED_ROLE_ACTIONS and not (seen - ALLOWED_ROLE_ACTIONS):
             problems.append(name + ": missing actions %s" % sorted(ALLOWED_ROLE_ACTIONS - seen))
 
@@ -229,9 +256,12 @@ def check(text):
         else:
             rules.append(r)
     if not any(
-        r.get("Prefix") == "private/" and r.get("NoncurrentVersionExpiration") for r in rules
+        r.get("Prefix") == "private/"
+        and (r.get("NoncurrentVersionExpiration") or {}).get("NoncurrentDays")
+        == {"Ref": "NoncurrentVersionDays"}
+        for r in rules
     ):
-        problems.append("no noncurrent-version expiry on private/")
+        problems.append("no noncurrent-version expiry on private/ from NoncurrentVersionDays")
     if not any(
         r.get("Prefix") == "private/" and r.get("ExpirationInDays") == {"Ref": "RetentionDays"}
         for r in rules
@@ -274,7 +304,16 @@ MUTATIONS = [
     ("CORS any origin", '- !Sub "https://${WebHost}"', '- "*"'),
     ("no TLS deny", 'aws:SecureTransport: "false"', 'aws:SecureTransport: "true"'),
     ("bucket deleted with stack", "    DeletionPolicy: Retain\n", "    DeletionPolicy: Delete\n"),
-    ("root broker accepted", ":(user|role)/[A-Za-z0-9+=,.@_/-]{1,512}$'", ":(user|role|root).*$'"),
+    ("root broker accepted", ":user/[A-Za-z0-9+=,.@_/-]{1,512}$'", ":(user|role|root).*$'"),
+    ("role as broker accepted", ":user/[A-Za-z0-9+=,.@_/-]{1,512}$'", ":(user|role)/[A-Za-z0-9+=,.@_/-]{1,512}$'"),
+    ("wildcard broker user accepted", ":user/[A-Za-z0-9+=,.@_/-]{1,512}$'", ":user/[A-Za-z0-9+=,.@_/*-]{1,512}$'"),
+    ("12-hour sessions", "MaxSessionDuration: 3600", "MaxSessionDuration: 43200"),
+    ("old versions kept 30 days", "    MaxValue: 7\n", "    MaxValue: 30\n"),
+    ("old versions fixed at 27 days", "NoncurrentDays: !Ref NoncurrentVersionDays", "NoncurrentDays: 27"),
+    ("GetBucketLocation granted again", "                  - s3:DeleteObjectVersion\n", "                  - s3:DeleteObjectVersion\n                  - s3:GetBucketLocation\n"),
+    ("ACLs enabled", "ObjectOwnership: BucketOwnerEnforced", "ObjectOwnership: ObjectWriter"),
+    ("public ACLs ignored off", "IgnorePublicAcls: true", "IgnorePublicAcls: false"),
+    ("TLS deny on bucket only", '              - !Sub "${DocumentsBucket.Arn}/*"\n            Condition:\n              Bool:', "            Condition:\n              Bool:"),
 ]
 
 

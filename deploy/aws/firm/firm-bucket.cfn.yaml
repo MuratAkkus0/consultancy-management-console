@@ -20,11 +20,12 @@ Parameters:
   BrokerPrincipalArn:
     Type: String
     Description: >-
-      ARN of the platform's broker identity (IAM user or role in the platform
-      operator's account) that may assume the access role. Sent by the platform.
-      Account root principals are not accepted.
-    AllowedPattern: '^arn:aws:iam::[0-9]{12}:(user|role)/[A-Za-z0-9+=,.@_/-]{1,512}$'
-    ConstraintDescription: an IAM user or role ARN (not an account root, not a wildcard)
+      Exact ARN of the platform's broker IAM user for this installation (in the
+      platform operator's account). It is the only principal that may assume
+      the access role. Sent by the platform. Account root, roles and wildcards
+      are not accepted.
+    AllowedPattern: '^arn:aws:iam::[0-9]{12}:user/[A-Za-z0-9+=,.@_/-]{1,512}$'
+    ConstraintDescription: an IAM user ARN (not an account root, not a role, not a wildcard)
   ExternalId:
     Type: String
     NoEcho: true
@@ -52,6 +53,14 @@ Parameters:
     Default: 1095
     MinValue: 0
     MaxValue: 3650
+  NoncurrentVersionDays:
+    Type: Number
+    Description: >-
+      Deleted or overwritten documents under private/ stay recoverable for this
+      many days, then their old versions are removed. 1 to 7 (default 7).
+    Default: 7
+    MinValue: 1
+    MaxValue: 7
   AccessEnabled:
     Type: String
     Description: >-
@@ -110,13 +119,13 @@ Resources:
             MaxAge: 3000
       LifecycleConfiguration:
         Rules:
-          # Deleted or overwritten documents stay recoverable for 27 days,
-          # then their old versions are removed (same window as our own bucket).
-          - Id: documents-noncurrent-expire-27d
+          # Deleted or overwritten documents stay recoverable for at most 7
+          # days, then their old versions are removed (Aegis, AKK-812).
+          - Id: documents-noncurrent-expire
             Status: Enabled
             Prefix: private/
             NoncurrentVersionExpiration:
-              NoncurrentDays: 27
+              NoncurrentDays: !Ref NoncurrentVersionDays
           - Id: remove-expired-delete-markers
             Status: Enabled
             Prefix: private/
@@ -172,6 +181,7 @@ Resources:
       Description: >-
         Lets the consultancy platform read, write and delete documents under
         private/ of this firm's document bucket. Delete this role to revoke.
+      # Sessions last at most 1 hour (Aegis, AKK-812).
       MaxSessionDuration: 3600
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
@@ -205,10 +215,8 @@ Resources:
                   StringLike:
                     s3:prefix:
                       - private/*
-              - Sid: BucketRegionLookup
-                Effect: Allow
-                Action: s3:GetBucketLocation
-                Resource: !GetAtt DocumentsBucket.Arn
+              # No s3:GetBucketLocation: the app's AWS SDK v3 client is built
+              # with an explicit region (FIRM_S3_REGION) and never calls it.
 
 Outputs:
   BucketName:
