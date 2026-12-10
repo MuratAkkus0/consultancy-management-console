@@ -1,0 +1,231 @@
+AWSTemplateFormatVersion: "2010-09-09"
+# Firm-owned document bucket (AKK-807 design A1/A5/B4, AKK-811).
+#
+# The FIRM deploys this stack in ITS OWN AWS account, region eu-central-1.
+# It creates one S3 bucket for the platform's documents and one IAM role that
+# the platform (our broker identity) may assume with an ExternalId. The role can
+# only read, write and delete objects under private/ of this one bucket.
+#
+# Revoke access: update the stack with AccessEnabled=false (the role is
+# deleted, the bucket and all documents stay). Re-grant: AccessEnabled=true
+# (the role comes back with the same name, so the same ARN).
+# Runbook: docs/runbooks/firm-onboarding.md. Tests: deploy/aws/test/templates.test.sh.
+#
+# No account ids, keys or secrets live in this file; they are parameters.
+Description: >-
+  Document bucket and narrow cross-account access role for the consultancy
+  platform (firm-owned storage). eu-central-1 only.
+
+Parameters:
+  BrokerPrincipalArn:
+    Type: String
+    Description: >-
+      Exact ARN of the platform's broker IAM user for this installation (in the
+      platform operator's account). It is the only principal that may assume
+      the access role. Sent by the platform. Account root, roles and wildcards
+      are not accepted.
+    AllowedPattern: '^arn:aws:iam::[0-9]{12}:user/[A-Za-z0-9+=,.@_/-]{1,512}$'
+    ConstraintDescription: an IAM user ARN (not an account root, not a role, not a wildcard)
+  ExternalId:
+    Type: String
+    NoEcho: true
+    Description: >-
+      Per-firm ExternalId sent by the platform (32 to 128 characters). Prevents
+      another platform customer from making the platform use this role.
+    MinLength: 32
+    MaxLength: 128
+    AllowedPattern: '^[A-Za-z0-9+=,.@:/-]+$'
+    ConstraintDescription: "32-128 characters from A-Z a-z 0-9 + = , . @ : / -"
+  WebHost:
+    Type: String
+    Description: >-
+      Host name of the firm's platform web app, without https:// (for example
+      app.firm.example). Browsers upload directly to the bucket from this origin.
+    AllowedPattern: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'
+    ConstraintDescription: a lower-case host name without scheme, path or port
+  RetentionDays:
+    Type: Number
+    Description: >-
+      Backstop only. Objects under private/ are deleted this many days after
+      upload, even if the platform's own retention job stopped or access was
+      revoked. Must be longer than the longest case plus the platform's document
+      retention period. 0 turns the backstop off. Default 1095 (3 years).
+    Default: 1095
+    MinValue: 0
+    MaxValue: 3650
+  NoncurrentVersionDays:
+    Type: Number
+    Description: >-
+      Deleted or overwritten documents under private/ stay recoverable for this
+      many days, then their old versions are removed. 1 to 7 (default 7).
+    Default: 7
+    MinValue: 1
+    MaxValue: 7
+  AccessEnabled:
+    Type: String
+    Description: >-
+      true = the platform may assume the role. false = the role is deleted
+      (revocation); the bucket and the documents stay.
+    Default: "true"
+    AllowedValues:
+      - "true"
+      - "false"
+
+Rules:
+  OnlyFrankfurt:
+    Assertions:
+      - Assert: !Equals [!Ref "AWS::Region", eu-central-1]
+        AssertDescription: This stack must be deployed in eu-central-1 (Frankfurt).
+
+Conditions:
+  HasBackstop: !Not [!Equals [!Ref RetentionDays, 0]]
+  IsAccessEnabled: !Equals [!Ref AccessEnabled, "true"]
+
+Resources:
+  DocumentsBucket:
+    Type: AWS::S3::Bucket
+    # The documents belong to the firm: deleting the stack never deletes them.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+            BucketKeyEnabled: true
+      VersioningConfiguration:
+        Status: Enabled
+      CorsConfiguration:
+        CorsRules:
+          - Id: platform-web-host-only
+            AllowedOrigins:
+              - !Sub "https://${WebHost}"
+            AllowedMethods:
+              - POST
+              - GET
+              - HEAD
+            AllowedHeaders:
+              - "*"
+            ExposedHeaders:
+              - ETag
+            MaxAge: 3000
+      LifecycleConfiguration:
+        Rules:
+          # Deleted or overwritten documents stay recoverable for at most 7
+          # days, then their old versions are removed (Aegis, AKK-812).
+          - Id: documents-noncurrent-expire
+            Status: Enabled
+            Prefix: private/
+            NoncurrentVersionExpiration:
+              NoncurrentDays: !Ref NoncurrentVersionDays
+          - Id: remove-expired-delete-markers
+            Status: Enabled
+            Prefix: private/
+            ExpiredObjectDeleteMarker: true
+          - Id: abort-incomplete-uploads-1d
+            Status: Enabled
+            Prefix: private/
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+          - !If
+            - HasBackstop
+            - Id: documents-backstop-expire
+              Status: Enabled
+              Prefix: private/
+              ExpirationInDays: !Ref RetentionDays
+            - !Ref "AWS::NoValue"
+
+  DocumentsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref DocumentsBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt DocumentsBucket.Arn
+              - !Sub "${DocumentsBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+          - Sid: DenyTlsOlderThan12
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt DocumentsBucket.Arn
+              - !Sub "${DocumentsBucket.Arn}/*"
+            Condition:
+              NumericLessThan:
+                s3:TlsVersion: "1.2"
+
+  PlatformAccessRole:
+    Type: AWS::IAM::Role
+    Condition: IsAccessEnabled
+    Properties:
+      # A fixed name: re-granting after a revocation gives the same ARN, so the
+      # platform's configuration does not change. One stack per firm account.
+      RoleName: consultancy-platform-documents
+      Description: >-
+        Lets the consultancy platform read, write and delete documents under
+        private/ of this firm's document bucket. Delete this role to revoke.
+      # Sessions last at most 1 hour (Aegis, AKK-812).
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: PlatformBrokerWithExternalId
+            Effect: Allow
+            Principal:
+              AWS: !Ref BrokerPrincipalArn
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Policies:
+        - PolicyName: documents-private-prefix-only
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: DocumentsUnderPrivateOnly
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                  - s3:DeleteObject
+                  - s3:DeleteObjectVersion
+                Resource: !Sub "${DocumentsBucket.Arn}/private/*"
+              - Sid: ListPrivatePrefixSoMissingObjectsAre404
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt DocumentsBucket.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix:
+                      - private/*
+              # No s3:GetBucketLocation: the app's AWS SDK v3 client is built
+              # with an explicit region (FIRM_S3_REGION) and never calls it.
+
+Outputs:
+  BucketName:
+    Description: Send to the platform (FIRM_S3_BUCKET).
+    Value: !Ref DocumentsBucket
+  Region:
+    Description: Send to the platform (FIRM_S3_REGION).
+    Value: !Ref "AWS::Region"
+  RoleArn:
+    Condition: IsAccessEnabled
+    Description: Send to the platform (FIRM_S3_ROLE_ARN).
+    Value: !GetAtt PlatformAccessRole.Arn
