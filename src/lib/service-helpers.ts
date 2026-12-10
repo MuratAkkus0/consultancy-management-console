@@ -178,7 +178,12 @@ export const softDeleteUser = async (userId: string, userRole: UserRole) => {
     if (userRole === "student") {
       [profile] = await tx
         .update(studentProfilesTable)
-        .set({ passportNumber: null, deletedAt: new Date() })
+        .set({
+          passportNumber: null,
+          passportNumberEnc: null,
+          passportNumberLast4: null,
+          deletedAt: new Date(),
+        })
         .where(eq(studentProfilesTable.userId, userId))
         .returning();
     } else if (userRole === "consultant") {

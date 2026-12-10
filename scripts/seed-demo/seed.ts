@@ -39,6 +39,7 @@ import {
   type TargetProgram,
 } from "../../src/db/index.js";
 import { auth } from "../../src/lib/auth.js";
+import { passportColumns } from "../../src/lib/passport-number.js";
 import { addS3DocumentsToDeletionQueue } from "../../src/lib/service-helpers.js";
 import {
   CONSULTANTS,
@@ -841,7 +842,10 @@ function studentProfile(s: DemoStudent, userId: string, now: Date) {
     userId,
     nationality: s.nationality,
     hasGreenPassport: false,
-    passportNumber: `DEMO${String(hash(s.key) % 10_000_000).padStart(7, "0")}`,
+    ...passportColumns(
+      `DEMO${String(hash(s.key) % 10_000_000).padStart(7, "0")}`,
+      userId,
+    ),
     currentEducationLevel: s.stage === "enrolled" ? s.target : s.lastGraduated,
     lastGraduatedEducationLevel: s.lastGraduated,
     currentSchool:

@@ -1,5 +1,6 @@
 import {
   boolean,
+  customType,
   date,
   integer,
   jsonb,
@@ -23,6 +24,10 @@ import type {
   Skill,
   TargetProgram,
 } from "../types.js";
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType: () => "bytea",
+});
 
 export const educationLevelEnum = pgEnum("education_level", [
   "primary",
@@ -50,7 +55,13 @@ export const studentProfilesTable = pgTable("student_profiles", {
     .references(() => users.id, { onDelete: "cascade" }),
   nationality: varchar({ length: 50 }),
   hasGreenPassport: boolean("has_green_passport"),
+  // Legacy plaintext, cleared by the backfill and dropped by the second
+  // migration (AKK-809). Never read it outside the passport-number lib.
   passportNumber: varchar("passport_number", { length: 50 }),
+  // AES-256-GCM blob (version, key id, nonce, tag, ciphertext); see
+  // src/lib/passport-number.ts. Never returned by the API.
+  passportNumberEnc: bytea("passport_number_enc"),
+  passportNumberLast4: varchar("passport_number_last4", { length: 4 }),
   currentEducationLevel: educationLevelEnum("current_education_level"),
   lastGraduatedEducationLevel: educationLevelEnum(
     "last_graduated_education_level",

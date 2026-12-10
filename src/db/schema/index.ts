@@ -23,3 +23,4 @@ export * from "./conversations.js";
 export * from "./messages.js";
 export * from "./push_subscriptions.js";
 export * from "./site_content.js";
+export * from "./passport_number_reveals.js";
