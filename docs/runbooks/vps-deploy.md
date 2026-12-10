@@ -41,6 +41,7 @@ can read an installation's data.
    "release_sha":"<40 hex>|null",
    "backend":{"active_state":"active","health_http":200,"deadletter_check_failed":false},
    "deadletter_alerts_24h":0,
+   "storage_state":"ok|degraded|revoked|unknown","storage_alerts_24h":0,
    "last_backup":{"at":"2026-12-06T03:31:02Z|null","size_bytes":123456,"s3_readback":"ok|failed|unknown"},
    "local_dumps":14,"disk_used_pct":41}
   ```
@@ -55,7 +56,12 @@ can read an installation's data.
   restores the previous file on failure. Code running as an installation user
   therefore cannot add a log, serve Caddy's TLS storage or proxy to another
   installation. A change to `deploy/caddy/consultancy.caddy` goes live only
-  when root re-runs `provision.sh`.
+  when root re-runs `provision.sh`. The API host answers 404 for
+  `/health/storage` (AKK-837); the route is only for the host's own curl to
+  `127.0.0.1:APP_PORT`. The live `otto_agent` site
+  (`/etc/caddy/sites/otto/consultancy.caddy`) is a hand-kept
+  `reverse_proxy` and needs the same `@health_storage` block at the next prod
+  deploy (Relay).
 - **Caddy's admin API** (`localhost:2019`, unauthenticated) accepts
   connections only from root and the caddy user (nftables, Aegis R1); the main
   Caddyfile must not move it (`provision.sh` refuses any `admin` other than

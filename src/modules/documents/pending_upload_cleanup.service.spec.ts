@@ -85,7 +85,7 @@ describe("cleanupPendingUploads", () => {
     expect(softDelete!.params.slice(2)).toEqual(["d0", "d1"]);
 
     expect(docQueue!.sql).toMatch(/^insert into "s3_deletion_queues"/);
-    expect(docQueue!.sql).toMatch(/on conflict \("object_key"\) do nothing$/);
+    expect(docQueue!.sql).toMatch(/on conflict \("object_key","bucket"\) do nothing$/);
     expect(docQueue!.params).toEqual(
       expect.arrayContaining(["doc/0", "doc/1"]),
     );
@@ -94,7 +94,7 @@ describe("cleanupPendingUploads", () => {
       /^delete from "invoices" where "invoices"\."id" in \(\$1\)$/,
     );
     expect(invDelete!.params).toEqual(["i0"]);
-    expect(invQueue!.sql).toMatch(/on conflict \("object_key"\) do nothing$/);
+    expect(invQueue!.sql).toMatch(/on conflict \("object_key","bucket"\) do nothing$/);
     expect(invQueue!.params).toEqual(expect.arrayContaining(["inv/0"]));
 
     // Counts only: never keys or names in the log line.

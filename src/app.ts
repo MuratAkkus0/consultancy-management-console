@@ -1,9 +1,11 @@
 import express from "express";
+import { storageHealth } from "./lib/storage.js";
 import cors from "cors";
 import helmet from "helmet";
 import { auth } from "./lib/auth.js";
 import { toNodeHandler } from "better-auth/node";
 import { env } from "./config/env.js";
+import { config } from "./config/config.js";
 import swaggerUI from "swagger-ui-express";
 import onboardingRoutes from "./modules/onboarding/onboarding.routes.js";
 import studentsRoutes from "./modules/students/students.routes.js";
@@ -140,6 +142,14 @@ if (env.NODE_ENV !== "production") {
 
 app.get("/health", (_req, res) => {
   res.send("ok").status(200);
+});
+
+// Where documents live and whether the firm's bucket is reachable (AKK-810):
+// state ok|degraded|revoked, a generic reason code and the time of the last
+// change. Nothing that identifies the firm's account or bucket. Unauthenticated
+// like /health, so the host's health snapshot can read it.
+app.get("/health/storage", (_req, res) => {
+  res.json({ mode: config.storage.mode, ...storageHealth.status() });
 });
 
 app.get("/", (_req, res) => {

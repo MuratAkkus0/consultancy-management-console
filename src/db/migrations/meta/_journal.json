@@ -197,6 +197,13 @@
       "when": 1796912333593,
       "tag": "0027_passport_number_reveals",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796920280814,
+      "tag": "0028_firm_bucket_per_row",
+      "breakpoints": true
     }
   ]
 }

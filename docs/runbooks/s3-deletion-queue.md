@@ -53,7 +53,11 @@ ssh -i <ops key> -p 2003 cmp_ops@<vps>      # one JSON line per installation
 ```
 
 Act when, for any installation, `"backend":{… "deadletter_check_failed":true}`
-or `"deadletter_alerts_24h"` is above 0. The line holds counts and states
+or `"deadletter_alerts_24h"` is above 0, or `"storage_state":"revoked"` or
+`"storage_alerts_24h"` is above 0 (firm storage revoked; the hourly
+`consultancy-storage-check.timer` exits 3, or 4 after 7 days, and
+`consultancy-storage-alert.service` appends to
+`~/.local/state/consultancy/storage-alerts.log`). The line holds counts and states
 only: no keys, row ids or error texts. Then hand the triage below to Murat.
 
 The same check from inside the installation (Murat, as `cmp_<inst>`, see
@@ -185,3 +189,35 @@ installation user), stops the worker. Every deploy rewrites
 installation's GitHub environment (`production` / `pilot`). A hand edit on the host therefore only lasts until the next
 deploy, so make the same change in the secret. Rows keep queuing and are drained after
 it is re-enabled. The check keeps running and still reports dead letters.
+
+## Firm-owned bucket: blocked rows (AKK-810)
+
+Rows carry a `bucket` (null = this installation's own bucket). When the firm
+removes our access (`GET /health/storage` shows `revoked`), deletions for the
+firm's bucket cannot run. The worker then keeps the row, sets
+`blocked_reason = 'storage_unavailable'`, retries every 30 min and does **not**
+count the attempt, so these rows never become dead letters and the check stays
+green. The signal is the storage state, not this queue: the app logs an error
+once the state has been `revoked` for more than 7 days.
+
+After the firm re-grants access (same role ARN and ExternalId) the next probe
+(at most 5 min) returns `ok` and the rows drain on their next retry. The
+document migration is `npm run documents:migrate-to-firm`
+(`scripts/migrate-documents-to-firm-bucket.ts`): dry run by default, `--apply`
+copies, verifies SHA-256 + size, switches the row and queues the old object.
+
+### Queue rows are per (key, bucket)
+
+After a migration the same key exists in the own and the firm bucket, so
+`s3_deletion_queues` is unique on `(object_key, bucket)` (`NULL` = own bucket,
+`NULLS NOT DISTINCT`). A pending own-bucket row therefore never hides the
+firm-bucket deletion of the same document. Account erasure and hard delete
+queue each object with the bucket of its row.
+
+### Role policy the app needs in the firm account
+
+`s3:PutObject`, `s3:GetObject`, `s3:DeleteObject`, `s3:DeleteObjectVersion` on
+`<bucket>/private/*` (this includes the probe prefix `private/_probe/`), and
+`s3:ListBucket` on the bucket with prefix `private/`. Without `s3:ListBucket`
+S3 answers 403 instead of 404 for a missing object, and the app reports that
+as a generic 503 and state `degraded`, not "document not found".

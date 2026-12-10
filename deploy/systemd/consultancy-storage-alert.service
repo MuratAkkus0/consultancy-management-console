@@ -1,0 +1,11 @@
+# systemd USER unit for the installation user cmp_<inst>. Installed by deploy/remote-release.sh.
+[Unit]
+Description=Record that the firm storage check failed
+
+[Service]
+Type=oneshot
+# The daily Relay health routine reads the count of these lines from the
+# health snapshot (storage_alerts_24h). Only a timestamp and the exit code are
+# written, no data. StateDirectory= in a user unit is ~/.local/state/consultancy.
+StateDirectory=consultancy
+ExecStart=/bin/sh -c 'date -u +"%%Y-%%m-%%dT%%H:%%M:%%SZ firm storage check FAILED, exit $$(systemctl --user show -p ExecMainStatus --value consultancy-storage-check.service) (3=revoked, 4=revoked >7 days, 2=unreadable; journalctl --user -u consultancy-storage-check.service)" >> "$$STATE_DIRECTORY/storage-alerts.log"'

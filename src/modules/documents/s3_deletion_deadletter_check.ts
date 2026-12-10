@@ -17,6 +17,8 @@ interface CheckLogger {
 }
 
 // Counts rows the worker will never claim again (attempts >= MAX_ATTEMPTS).
+// Rows blocked because the firm's storage is revoked never count here: the
+// worker retries them without incrementing `attempts` (AKK-810 A4).
 // Only a number leaves the database: no object keys, ids or errors, because
 // object keys contain user ids.
 export const countS3DeletionDeadLetters = (

@@ -37,9 +37,12 @@ export const matchesDeclaration = (
 // until then whoever holds the form fields can POST to the same key again,
 // which would otherwise leave an orphan under a row that is already gone
 // (AKK-178 F1/F3). The delayed queue row also covers a failed immediate delete.
-export const discardRejectedUpload = async (objectKey: string) => {
+export const discardRejectedUpload = async (
+  objectKey: string,
+  bucket?: string | null,
+) => {
   try {
-    await storage.deleteObject(objectKey);
+    await storage.deleteObject(objectKey, bucket);
   } catch (err) {
     log.warn(
       { objectKey, err },
@@ -53,9 +56,9 @@ export const discardRejectedUpload = async (objectKey: string) => {
   try {
     await db
       .insert(s3DeletionQueuesTable)
-      .values({ objectKey, nextAttemptAt: notBefore })
+      .values({ objectKey, bucket: bucket ?? null, nextAttemptAt: notBefore })
       .onConflictDoUpdate({
-        target: s3DeletionQueuesTable.objectKey,
+        target: [s3DeletionQueuesTable.objectKey, s3DeletionQueuesTable.bucket],
         set: {
           nextAttemptAt: sql`greatest(${s3DeletionQueuesTable.nextAttemptAt}, excluded.next_attempt_at)`,
         },
@@ -81,11 +84,12 @@ export type ConfirmedObjectCheck =
 export const checkConfirmedObject = async (
   objectKey: string,
   storedEtag: string | null,
+  bucket?: string | null,
 ): Promise<ConfirmedObjectCheck> => {
   if (!storedEtag) {
     return "unverifiable";
   }
-  const head = await storage.headObject(objectKey);
+  const head = await storage.headObject(objectKey, bucket);
   if (!head.exists) {
     return "missing";
   }

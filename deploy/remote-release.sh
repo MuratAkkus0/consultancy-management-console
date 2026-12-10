@@ -38,10 +38,14 @@ USER_UNITS=(
   consultancy-s3-deadletter-check.service
   consultancy-s3-deadletter-check.timer
   consultancy-s3-deadletter-alert.service
+  consultancy-storage-check.service
+  consultancy-storage-check.timer
+  consultancy-storage-alert.service
   cmp-health-snapshot.service
   cmp-health-snapshot.timer
 )
 DEADLETTER_TIMER="consultancy-s3-deadletter-check.timer"
+STORAGE_TIMER="consultancy-storage-check.timer"
 HEALTH_TIMER="cmp-health-snapshot.timer"
 BACKUP_SERVICE="consultancy-backup.service"
 INFRA_CONTAINERS=(consultancy-postgres consultancy-valkey)
@@ -402,6 +406,8 @@ fi
 # Enabled only once a release that contains the check is live and healthy.
 systemctl --user enable --now "$DEADLETTER_TIMER" >/dev/null
 echo "Dead-letter check timer enabled."
+systemctl --user enable --now "$STORAGE_TIMER" >/dev/null
+echo "Storage check timer enabled."
 # The operator status file (fixed schema, no content data). One run now, so
 # it reflects this release; a failure here never fails the deploy.
 systemctl --user enable --now "$HEALTH_TIMER" >/dev/null

@@ -1,0 +1,22 @@
+# systemd USER unit for the installation user cmp_<inst>. Installed by deploy/remote-release.sh.
+[Unit]
+Description=Check the firm storage state (revoked access)
+After=consultancy-backend.service
+# Nothing watches a oneshot unit. A non-zero exit (3 = revoked, 4 = revoked
+# for more than 7 days, 2 = /health/storage unreadable, 1 = crash) fails the
+# unit and fires this.
+OnFailure=consultancy-storage-alert.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/apps/consultancy-backend/current
+# Same env files, same order as consultancy-backend.service (APP_PORT).
+EnvironmentFile=%h/apps/consultancy-backend/shared/.env
+EnvironmentFile=%h/apps/consultancy-infra/app.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+
+NoNewPrivileges=true
+
+# Follows the 'current' symlink. Logs state and reason code only.
+ExecStart=/usr/bin/env node %h/apps/consultancy-backend/current/dist/jobs/check-storage.js
+TimeoutStartSec=1min

@@ -30,6 +30,31 @@ export const config = {
     },
   },
 
+  // Firm-owned bucket (AKK-810). `firm` is null unless the complete FIRM_* set
+  // is configured; `mode` says where NEW documents go.
+  storage: {
+    mode: env.STORAGE_MODE,
+    probeIntervalMs: 5 * 60_000,
+    statePath: env.STORAGE_STATE_PATH,
+    firm:
+      env.FIRM_S3_BUCKET &&
+      env.FIRM_S3_ROLE_ARN &&
+      env.FIRM_S3_EXTERNAL_ID &&
+      env.FIRM_BROKER_ACCESS_KEY_ID &&
+      env.FIRM_BROKER_SECRET_ACCESS_KEY
+        ? {
+            bucket: env.FIRM_S3_BUCKET,
+            region: env.FIRM_S3_REGION ?? "eu-central-1",
+            roleArn: env.FIRM_S3_ROLE_ARN,
+            externalId: env.FIRM_S3_EXTERNAL_ID,
+            brokerCredentials: {
+              accessKeyId: env.FIRM_BROKER_ACCESS_KEY_ID,
+              secretAccessKey: env.FIRM_BROKER_SECRET_ACCESS_KEY,
+            },
+          }
+        : null,
+  },
+
   s3DeletionWorker: {
     enabled: env.S3_DELETION_WORKER_ENABLED && env.NODE_ENV !== "test",
     intervalMs: 60_000,
