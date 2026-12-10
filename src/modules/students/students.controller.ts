@@ -36,7 +36,7 @@ export const studentsController = {
       next(err);
     }
   },
-  // Audit line: who looked, at whom, when. Never the number itself.
+  // Audit row + log line: who looked, at whom, when. Never the number itself.
   revealPassportNumber: async (
     req: Request,
     res: Response,
@@ -45,6 +45,7 @@ export const studentsController = {
     try {
       const { id } = req.params as unknown as UuidParam;
       const actor = req.user as User;
+      const requestId = typeof req.id === "string" ? req.id : undefined;
       const passportNumber = await studentsService.revealPassportNumber(
         actor,
         id,
@@ -52,9 +53,11 @@ export const studentsController = {
       if (passportNumber === undefined) {
         throw createHttpError(404, "Student not found.");
       }
+      await studentsService.recordPassportReveal(actor, id, requestId);
       logger.info(
         {
           audit: "passport_number_revealed",
+          requestId: requestId,
           actorId: actor.id,
           actorRole: actor.role,
           studentId: id,

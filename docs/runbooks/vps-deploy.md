@@ -531,8 +531,26 @@ part of v1.
    `node dist/jobs/passport-backfill.js --dry-run`, then without the flag.
 3. Verify: `node dist/jobs/passport-backfill.js --verify` must exit 0
    (`pending`, `mismatched`, `undecryptable` all 0).
-4. Only then deploy the second migration (drops `passport_number`). Until
-   then, rolling back the release loses nothing.
+4. Take a fresh backup, then `node dist/jobs/passport-backfill.js
+   --clear-plaintext` (irreversible: sets `passport_number` to NULL, but only
+   after it re-runs the verification and finds it clean).
+5. Only then deploy the second migration (drops `passport_number`). Until
+   step 4, rolling back the release loses nothing. Old plaintext can remain
+   in dumps for up to 14 days after the drop (AVV).
+
+**Key handling.** The key file/env entry is mode 0600, owned by the
+installation user, and is excluded from database dumps, the off-host copy,
+the repository and logs. Keep an offline copy in the owner's password
+manager. **Restore test (part of acceptance):** after restoring a dump on a
+test host with the key in place, `node dist/jobs/passport-backfill.js
+--verify` must exit 0; without the key it must report `undecryptable`.
+
+**Reveal audit.** Every reveal writes a row to `passport_number_reveals`
+(actor, role, subject, request id, time; never the number). Keep 12 months,
+then delete; the ids are pseudonymous after an erasure. Reveals are limited
+to `PASSPORT_REVEAL_LIMIT_PER_HOUR` (default 10) per user. Relay to confirm
+(unknown today): Postgres `log_statement` is not `all`, and the log rotation
+period.
 
 ## Migration refused (exit 4)
 

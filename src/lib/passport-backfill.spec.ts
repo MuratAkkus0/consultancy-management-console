@@ -9,6 +9,7 @@ vi.mock("../db/db.js", async () =>
 import { fakeDb, type RecordedQuery } from "../test/fake-db.js";
 import {
   backfillPassportNumbers,
+  clearVerifiedPlaintext,
   verifyPassportBackfill,
 } from "./passport-backfill.js";
 import {
@@ -47,6 +48,12 @@ const wireDb = () => {
   });
   fakeDb.on(/^update "student_profiles"/, (q: RecordedQuery) => {
     const row = rowsInDb.find((r) => q.params.includes(r.id));
+    // The clearing update has no row id: it returns the rows it touched.
+    if (!row) {
+      return rowsInDb
+        .filter((r) => r.plain && r.enc)
+        .map((r) => ({ id: r.id }));
+    }
     if (row && !row.enc) {
       row.enc = q.params.find((p: unknown) => Buffer.isBuffer(p))!;
       row.last4 = q.params.find(
@@ -123,5 +130,24 @@ describe("passport backfill verification", () => {
 
     expect(result.mismatched).toBe(1);
     expect(result.undecryptable).toBe(1);
+  });
+});
+
+describe("clearing the plaintext", () => {
+  it("refuses while rows are still pending", async () => {
+    await expect(clearVerifiedPlaintext()).rejects.toThrow("not clean");
+    expect(fakeDb.writes).toHaveLength(0);
+  });
+
+  it("clears only after a clean verification", async () => {
+    await backfillPassportNumbers();
+    fakeDb.queries = [];
+
+    const result = await clearVerifiedPlaintext();
+
+    expect(result).toEqual({ cleared: 2 });
+    const update = fakeDb.writes[0]!;
+    expect(update.sql).toMatch(/"passport_number" = \$1/);
+    expect(update.sql).toMatch(/"passport_number_enc" is not null/);
   });
 });

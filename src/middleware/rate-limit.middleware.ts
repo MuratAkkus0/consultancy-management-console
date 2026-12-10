@@ -38,3 +38,22 @@ export const apiLimiter = createLimiter(
   config.rateLimit.max,
   config.rateLimit.windowMs,
 );
+
+// Per signed-in user instead of per IP (needs requireAuth before it): the
+// passport-number reveal budget follows the person, not the office network.
+export const createActorLimiter = (limit: number, windowMs: number) =>
+  rateLimit({
+    windowMs,
+    limit,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: TOO_MANY,
+    keyGenerator: (req) =>
+      (req.user as { id: string } | undefined)?.id ?? "anonymous",
+    validate: { keyGeneratorIpFallback: false },
+  });
+
+export const passportRevealLimiter = createActorLimiter(
+  config.passportEncryption.revealLimitPerHour,
+  60 * 60 * 1000,
+);

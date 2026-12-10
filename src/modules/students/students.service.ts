@@ -2,6 +2,7 @@ import { and, eq, isNull, ne } from "drizzle-orm";
 import {
   consultantAssignmentsTable,
   db,
+  passportNumberRevealsTable,
   studentProfilesTable,
   users,
 } from "../../db/index.js";
@@ -145,6 +146,21 @@ export const studentsService = {
     if (!profile) return undefined;
     if (profile.enc) return decryptPassportNumber(profile.enc, studentId);
     return profile.legacy ?? null;
+  },
+
+  // Audit row for a reveal (who, whose, when, request id). Written before the
+  // number is sent: if it cannot be stored, nothing is revealed.
+  recordPassportReveal: async (
+    actor: { id: string; role: UserRole },
+    studentId: string,
+    requestId: string | undefined,
+  ) => {
+    await db.insert(passportNumberRevealsTable).values({
+      actorId: actor.id,
+      actorRole: actor.role,
+      subjectId: studentId,
+      requestId: requestId ?? null,
+    });
   },
 
   softDeleteById: async (id: string) => {

@@ -151,6 +151,29 @@ describe("passport number is masked in every JSON response", () => {
   });
 });
 
+describe("the number never comes back in validation errors", () => {
+  it("PATCH /me with a too long number does not echo it", async () => {
+    signInAs("student");
+    const long = `SECRET${"9".repeat(60)}`;
+    const res = await request(server)
+      .patch("/api/v1/me")
+      .send({ studentProfile: { passportNumber: long } });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).not.toContain("SECRET");
+    expect(fakeDb.queries).toHaveLength(0);
+  });
+
+  it("POST /onboarding with a too long number does not echo it", async () => {
+    signInAs("student");
+    const long = `SECRET${"9".repeat(60)}`;
+    const res = await request(server)
+      .post("/api/v1/onboarding")
+      .send({ nationality: "TR", passportNumber: long });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).not.toContain("SECRET");
+  });
+});
+
 describe("GET /api/v1/students/:id/passport-number", () => {
   const url = (id: string = ids.student) =>
     `/api/v1/students/${id}/passport-number`;
@@ -215,6 +238,40 @@ describe("GET /api/v1/students/:id/passport-number", () => {
     expect(res.status).toBe(404);
     expect(fakeDb.queries).toHaveLength(0);
     expect(auditCalls(info)).toHaveLength(0);
+  });
+
+  it("writes the audit row before answering, without the number", async () => {
+    signInAs("student");
+    fakeDb.queue([{ enc, legacy: null }]);
+
+    const res = await request(server).get(url()).set("X-Request-Id", "req-123");
+
+    expect(res.status).toBe(200);
+    const insert = fakeDb.find(/^insert into "passport_number_reveals"/)[0]!;
+    expect(insert.params).toEqual(
+      expect.arrayContaining([ids.student, "student", "req-123"]),
+    );
+    expect(JSON.stringify(insert.params)).not.toContain(NUMBER);
+  });
+
+  it("reveals nothing when the audit row cannot be stored", async () => {
+    signInAs("student");
+    fakeDb
+      .queue([{ enc, legacy: null }])
+      .on(/^insert into "passport_number_reveals"/, new Error("db down"));
+
+    const res = await request(server).get(url());
+
+    expect(res.status).toBe(500);
+    expect(JSON.stringify(res.body)).not.toContain(NUMBER);
+  });
+
+  it("no audit row for denied attempts", async () => {
+    signInAs("student", { id: ids.otherStudent });
+    await request(server).get(url());
+    signInAs("admin");
+    await request(server).get(url());
+    expect(fakeDb.find(/passport_number_reveals/)).toHaveLength(0);
   });
 
   it("an admin gets 403", async () => {

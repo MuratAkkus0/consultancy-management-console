@@ -48,6 +48,7 @@ const ALL_KEYS = [
   "PASSPORT_ENC_KEY",
   "PASSPORT_ENC_KEY_ID",
   "PASSPORT_ENC_PREVIOUS_KEYS",
+  "PASSPORT_REVEAL_LIMIT_PER_HOUR",
 ];
 
 const loadEnv = async (over: Record<string, string | undefined> = {}) => {

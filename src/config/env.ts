@@ -137,6 +137,13 @@ const EnvSchema = z
         .optional(),
     ),
 
+    // Reveals of a full passport number allowed per user and hour.
+    PASSPORT_REVEAL_LIMIT_PER_HOUR: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(10),
+
     LOG_LEVEL: z
       .enum(["fatal", "error", "warn", "info", "debug", "trace"])
       .default("info"),

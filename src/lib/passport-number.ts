@@ -6,8 +6,8 @@
 // Blob layout (stored in student_profiles.passport_number_enc):
 //   [version=1][kid length][kid utf8][12-byte nonce][16-byte tag][ciphertext]
 // The key id travels with the value so a rotated key can still read old rows.
-// The owning user id is bound as additional authenticated data: a blob copied
-// to another row fails to decrypt.
+// Additional authenticated data = "<user id>:<kid>": a blob copied to another
+// row, or with a rewritten key id, fails to decrypt.
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { config } from "../config/config.js";
 
@@ -56,6 +56,9 @@ const currentKey = (ring: PassportKeyring) => {
   return key;
 };
 
+const aad = (userId: string, kid: string) =>
+  Buffer.from(`${userId}:${kid}`, "utf8");
+
 export const encryptPassportNumber = (
   plain: string,
   userId: string,
@@ -64,7 +67,7 @@ export const encryptPassportNumber = (
   const kid = Buffer.from(ring.currentId, "utf8");
   const nonce = randomBytes(NONCE_BYTES);
   const cipher = createCipheriv("aes-256-gcm", currentKey(ring), nonce);
-  cipher.setAAD(Buffer.from(userId, "utf8"));
+  cipher.setAAD(aad(userId, ring.currentId));
   const body = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
   return Buffer.concat([
     Buffer.from([VERSION, kid.length]),
@@ -102,7 +105,7 @@ export const decryptPassportNumber = (
     key,
     blob.subarray(nonceStart, tagStart),
   );
-  decipher.setAAD(Buffer.from(userId, "utf8"));
+  decipher.setAAD(aad(userId, kid));
   decipher.setAuthTag(blob.subarray(tagStart, bodyStart));
   return Buffer.concat([
     decipher.update(blob.subarray(bodyStart)),

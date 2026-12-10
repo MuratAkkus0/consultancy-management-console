@@ -141,3 +141,23 @@ export const verifyPassportBackfill = async ({
   }
   return result;
 };
+
+// Final step before the plaintext column is dropped (Aegis addendum): clear
+// it, but only for rows whose ciphertext decrypts to exactly that plaintext.
+// Irreversible: take the verification and a fresh backup first.
+export const clearVerifiedPlaintext = async ({
+  db = defaultDb,
+}: { db?: Db } = {}): Promise<{ cleared: number }> => {
+  const check = await verifyPassportBackfill({ db });
+  if (check.pending || check.mismatched || check.undecryptable) {
+    throw new Error(
+      "Passport backfill is not clean; plaintext was not cleared.",
+    );
+  }
+  const cleared = await db
+    .update(t)
+    .set({ passportNumber: null })
+    .where(and(isNotNull(t.passportNumber), isNotNull(t.passportNumberEnc)))
+    .returning({ id: t.id });
+  return { cleared: cleared.length };
+};

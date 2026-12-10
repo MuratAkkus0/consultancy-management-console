@@ -99,6 +99,39 @@ describe("passport number encryption", () => {
     expect(keyIdOf(Buffer.from([9]))).toBeNull();
   });
 
+  it("binds the key id: a blob with a rewritten kid does not decrypt", () => {
+    const key = newKey();
+    const ring = buildKeyring(undefined, "k1", `k1:${key},k9:${key}`);
+    const blob = encryptPassportNumber(
+      NUMBER,
+      USER,
+      buildKeyring(key, "k1", undefined),
+    );
+    const forged = Buffer.from(blob);
+    forged.write("k9", 2, "utf8"); // same key under another id
+    expect(decryptPassportNumber(blob, USER, ring)).toBe(NUMBER);
+    expect(() => decryptPassportNumber(forged, USER, ring)).toThrow();
+  });
+
+  it("restore test: a blob written before a restore reads back with the same key and not without it", () => {
+    const key = newKey();
+    const stored = encryptPassportNumber(
+      NUMBER,
+      USER,
+      buildKeyring(key, "k1", undefined),
+    ); // what the restored dump holds
+    expect(
+      decryptPassportNumber(stored, USER, buildKeyring(key, "k1", undefined)),
+    ).toBe(NUMBER);
+    expect(() =>
+      decryptPassportNumber(
+        stored,
+        USER,
+        buildKeyring(newKey(), "k1", undefined),
+      ),
+    ).toThrow();
+  });
+
   it("encrypting without a configured key fails loudly", () => {
     expect(() =>
       encryptPassportNumber(

@@ -27,6 +27,7 @@ const runJob = async (
   vi.doMock("../lib/passport-backfill.js", () => ({
     backfillPassportNumbers,
     verifyPassportBackfill: vi.fn(verify),
+    clearVerifiedPlaintext: vi.fn(backfill),
   }));
   const saved = process.argv;
   process.argv = ["node", "job", ...argv];
@@ -68,6 +69,11 @@ describe("passport-backfill job", () => {
         }),
     });
     expect(process.exitCode).toBe(2);
+  });
+
+  it("--clear-plaintext runs the clearing step and exits 0", async () => {
+    await runJob(["--clear-plaintext"]);
+    expect(process.exitCode).toBe(0);
   });
 
   it("exits 2 when the run fails", async () => {

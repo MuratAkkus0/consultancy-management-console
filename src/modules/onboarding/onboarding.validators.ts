@@ -21,7 +21,7 @@ export const privacyNoticeSchema = z.object({
 export const createOnboardingSchema = z.object({
   nationality: z.string(),
   hasGreenPassport: z.boolean().optional(),
-  passportNumber: z.string().optional(),
+  passportNumber: z.string().trim().max(50).optional(),
   currentEducationLevel: z.enum(educationLevelEnum.enumValues),
   lastGraduatedEducationLevel: z.enum(educationLevelEnum.enumValues).optional(),
   currentSchool: z.string().optional(),
