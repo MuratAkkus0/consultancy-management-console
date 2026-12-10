@@ -10,6 +10,7 @@
 #   schema, installation, generated_at, release_sha,
 #   backend {active_state, health_http, deadletter_check_failed},
 #   deadletter_alerts_24h,
+#   storage_state (ok|degraded|revoked|unknown), storage_alerts_24h,
 #   last_backup {at, size_bytes, s3_readback},
 #   local_dumps, disk_used_pct
 # Only numbers, booleans, timestamps, a commit sha and fixed words: no env
@@ -67,6 +68,18 @@ if [ -f "$STATE_DIR/s3-deadletter-alerts.log" ]; then
   deadletter_alerts="$(awk -v since="$since" '$1 >= since' "$STATE_DIR/s3-deadletter-alerts.log" | wc -l | tr -d ' ')"
 fi
 
+# /health/storage state: one fixed word, nothing else from the body.
+storage_state=unknown
+if [ -n "$app_port" ]; then
+  body="$(curl --silent --max-time 5 "http://127.0.0.1:$app_port/health/storage" 2> /dev/null | head -c 2048 || true)"
+  storage_state="$(printf '%s' "$body" | sed -n 's/.*"state":"\(ok\|degraded\|revoked\)".*/\1/p' | head -n 1)"
+  storage_state="${storage_state:-unknown}"
+fi
+storage_alerts=0
+if [ -f "$STATE_DIR/storage-alerts.log" ]; then
+  storage_alerts="$(awk -v since="$since" '$1 >= since' "$STATE_DIR/storage-alerts.log" | wc -l | tr -d ' ')"
+fi
+
 backup_at=null size_bytes=0 local_dumps=0
 newest="$(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'consultancy-*.dump' -printf '%T@ %s\n' 2> /dev/null | sort -n | tail -n 1)"
 if [ -n "$newest" ]; then
@@ -89,9 +102,9 @@ fi
 disk_used_pct="$(df --output=pcent "$HOME" 2> /dev/null | tail -n 1 | tr -dc '0-9')"
 disk_used_pct="${disk_used_pct:-0}"
 
-line="$(printf '{"schema":1,"installation":"%s","generated_at":"%s","release_sha":%s,"backend":{"active_state":"%s","health_http":%s,"deadletter_check_failed":%s},"deadletter_alerts_24h":%s,"last_backup":{"at":%s,"size_bytes":%s,"s3_readback":"%s"},"local_dumps":%s,"disk_used_pct":%s}' \
+line="$(printf '{"schema":1,"installation":"%s","generated_at":"%s","release_sha":%s,"backend":{"active_state":"%s","health_http":%s,"deadletter_check_failed":%s},"deadletter_alerts_24h":%s,"storage_state":"%s","storage_alerts_24h":%s,"last_backup":{"at":%s,"size_bytes":%s,"s3_readback":"%s"},"local_dumps":%s,"disk_used_pct":%s}' \
   "$INST" "$(iso "$now")" "$release_sha" "$active_state" "$health_http" "$deadletter_check_failed" \
-  "$deadletter_alerts" "$backup_at" "$size_bytes" "$s3_readback" "$local_dumps" "$disk_used_pct")"
+  "$deadletter_alerts" "$storage_state" "$storage_alerts" "$backup_at" "$size_bytes" "$s3_readback" "$local_dumps" "$disk_used_pct")"
 
 tmp="$(mktemp "$OUT_DIR/.status.XXXXXX")"
 printf '%s\n' "$line" > "$tmp"

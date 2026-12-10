@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createStorageHealth, REVOKED_ALERT_AFTER_MS } from "./storage-state.js";
+import {
+  createStorageHealth,
+  REVOKED_ALERT_AFTER_MS,
+  type RevokedSinceStore,
+} from "./storage-state.js";
 
 describe("storage health state machine", () => {
   it("starts ok", () => {
@@ -64,5 +68,74 @@ describe("storage health state machine", () => {
     expect(h.revokedTooLong()).toBe(true);
     h.probeSucceeded();
     expect(h.revokedTooLong()).toBe(false);
+  });
+
+  describe("revokedSince persistence (AKK-827)", () => {
+    const memoryStore = (initial: number | null = null) => {
+      const box = { value: initial };
+      const store: RevokedSinceStore = {
+        load: () => box.value,
+        save: (v) => {
+          box.value = v;
+        },
+      };
+      return { box, store };
+    };
+    const revoke = (h: ReturnType<typeof createStorageHealth>) => {
+      h.probeFailed("assume_denied");
+      h.probeFailed("assume_denied");
+    };
+
+    it("writes the time of the revocation and exposes it", () => {
+      const { box, store } = memoryStore();
+      const h = createStorageHealth(() => 1_000, { store });
+      expect(h.status()).toMatchObject({ revokedSince: null, alert: false });
+      revoke(h);
+      expect(box.value).toBe(1_000);
+      expect(h.status().revokedSince).toBe(new Date(1_000).toISOString());
+    });
+
+    it("survives a restart: the clock is not reset and the alert fires", () => {
+      const { box, store } = memoryStore();
+      let t = 1_000;
+      revoke(createStorageHealth(() => t, { store }));
+      t = 1_000 + REVOKED_ALERT_AFTER_MS - 60_000;
+      // restart: a new instance on the same store
+      const h = createStorageHealth(() => t, { store });
+      expect(h.state()).toBe("ok");
+      expect(h.revokedTooLong()).toBe(false);
+      t += REVOKED_ALERT_AFTER_MS; // long after the restart, before any probe
+      expect(h.status().alert).toBe(false); // alert only while revoked
+      t -= REVOKED_ALERT_AFTER_MS;
+      t += 120_000; // the boot probes are denied again, later than 7 days
+      revoke(h);
+      expect(box.value).toBe(1_000);
+      expect(h.status()).toMatchObject({ state: "revoked", alert: true });
+    });
+
+    it("a first denied probe after a restart keeps the recorded start", () => {
+      const { box, store } = memoryStore(5_000);
+      const h = createStorageHealth(() => 9_000, { store });
+      h.probeFailed("assume_denied");
+      expect(h.state()).toBe("degraded");
+      expect(box.value).toBe(5_000);
+    });
+
+    it("recovery clears it, also in the store", () => {
+      const { box, store } = memoryStore(5_000);
+      const h = createStorageHealth(() => 9_000, { store });
+      h.probeSucceeded();
+      expect(box.value).toBeNull();
+      expect(h.status()).toMatchObject({ revokedSince: null, alert: false });
+      expect(createStorageHealth(() => 9_000, { store }).status().revokedSince).toBeNull();
+    });
+
+    it("a policy denial (AssumeRole works) clears it", () => {
+      const { box, store } = memoryStore();
+      const h = createStorageHealth(() => 1, { store });
+      revoke(h);
+      h.probeFailed("policy_denied");
+      expect(box.value).toBeNull();
+    });
   });
 });

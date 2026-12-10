@@ -19,6 +19,7 @@ import {
   storageUnavailable,
 } from "./storage-errors.js";
 import { createStorageHealth, type Failure } from "./storage-state.js";
+import { createFileRevokedSinceStore } from "./storage-state-store.js";
 
 // Credentials are passed explicitly: the host has no instance metadata service
 // for the SDK's default provider chain to fall back on.
@@ -33,7 +34,12 @@ const ownClient = new S3Client({
 // they expire.
 const firmConfig = config.storage.firm;
 
-export const storageHealth = createStorageHealth();
+export const storageHealth = createStorageHealth(
+  Date.now,
+  config.storage.statePath
+    ? { store: createFileRevokedSinceStore(config.storage.statePath) }
+    : {},
+);
 
 export const firmCredentials = firmConfig
   ? createFirmCredentials({

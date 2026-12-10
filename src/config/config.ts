@@ -35,6 +35,7 @@ export const config = {
   storage: {
     mode: env.STORAGE_MODE,
     probeIntervalMs: 5 * 60_000,
+    statePath: env.STORAGE_STATE_PATH,
     firm:
       env.FIRM_S3_BUCKET &&
       env.FIRM_S3_ROLE_ARN &&

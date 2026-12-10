@@ -41,6 +41,7 @@ can read an installation's data.
    "release_sha":"<40 hex>|null",
    "backend":{"active_state":"active","health_http":200,"deadletter_check_failed":false},
    "deadletter_alerts_24h":0,
+   "storage_state":"ok|degraded|revoked|unknown","storage_alerts_24h":0,
    "last_backup":{"at":"2026-12-06T03:31:02Z|null","size_bytes":123456,"s3_readback":"ok|failed|unknown"},
    "local_dumps":14,"disk_used_pct":41}
   ```

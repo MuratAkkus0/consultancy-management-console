@@ -53,7 +53,11 @@ ssh -i <ops key> -p 2003 cmp_ops@<vps>      # one JSON line per installation
 ```
 
 Act when, for any installation, `"backend":{… "deadletter_check_failed":true}`
-or `"deadletter_alerts_24h"` is above 0. The line holds counts and states
+or `"deadletter_alerts_24h"` is above 0, or `"storage_state":"revoked"` or
+`"storage_alerts_24h"` is above 0 (firm storage revoked; the hourly
+`consultancy-storage-check.timer` exits 3, or 4 after 7 days, and
+`consultancy-storage-alert.service` appends to
+`~/.local/state/consultancy/storage-alerts.log`). The line holds counts and states
 only: no keys, row ids or error texts. Then hand the triage below to Murat.
 
 The same check from inside the installation (Murat, as `cmp_<inst>`, see
