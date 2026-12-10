@@ -29,7 +29,7 @@ const enqueueKeys = async (
         bucket ? { objectKey: key, bucket } : { objectKey: key },
       ),
     )
-    .onConflictDoNothing({ target: s3DeletionQueuesTable.objectKey });
+    .onConflictDoNothing({ target: [s3DeletionQueuesTable.objectKey, s3DeletionQueuesTable.bucket] });
 };
 
 // One batch of abandoned document uploads: soft-delete the rows and queue

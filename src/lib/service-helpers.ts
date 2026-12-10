@@ -93,9 +93,15 @@ export const anonymizeUserInTx = async (
   const documents = await tx
     .delete(documentsTable)
     .where(eq(documentsTable.studentId, userId))
-    .returning({ documentKey: documentsTable.documentKey });
+    .returning({
+      documentKey: documentsTable.documentKey,
+      bucket: documentsTable.bucket,
+    });
 
-  const keys = documents.map((doc) => doc.documentKey);
+  const keys = documents.map((doc) => ({
+    key: doc.documentKey,
+    bucket: doc.bucket,
+  }));
 
   await addS3DocumentsToDeletionQueue(keys, tx);
 
@@ -165,9 +171,15 @@ export const softDeleteUser = async (userId: string, userRole: UserRole) => {
     const documents = await tx
       .delete(documentsTable)
       .where(eq(documentsTable.studentId, userId))
-      .returning({ documentKey: documentsTable.documentKey });
+      .returning({
+        documentKey: documentsTable.documentKey,
+        bucket: documentsTable.bucket,
+      });
 
-    const keys = documents.map((doc) => doc.documentKey);
+    const keys = documents.map((doc) => ({
+      key: doc.documentKey,
+      bucket: doc.bucket,
+    }));
     await addS3DocumentsToDeletionQueue(keys, tx);
 
     let profile:
@@ -193,8 +205,10 @@ export const softDeleteUser = async (userId: string, userRole: UserRole) => {
   });
 };
 
+// A key alone means the installation's own bucket; pass { key, bucket } for a
+// document that lives in the firm's bucket (AKK-810).
 export const addS3DocumentsToDeletionQueue = async (
-  objectKeys: string[],
+  objectKeys: (string | { key: string; bucket?: string | null })[],
   executor: DbExecutor = db,
 ) => {
   if (!objectKeys.length) {
@@ -203,7 +217,14 @@ export const addS3DocumentsToDeletionQueue = async (
 
   await executor
     .insert(s3DeletionQueuesTable)
-    .values(objectKeys.map((objectKey) => ({ objectKey })));
+    .values(
+      objectKeys.map((entry) => {
+        if (typeof entry === "string") return { objectKey: entry };
+        return entry.bucket
+          ? { objectKey: entry.key, bucket: entry.bucket }
+          : { objectKey: entry.key };
+      }),
+    );
 };
 
 // INSERT-precondition guard for admin paths that target a student by id: the

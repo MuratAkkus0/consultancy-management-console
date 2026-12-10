@@ -8,6 +8,9 @@ afterEach(() => {
   vi.resetModules();
 });
 
+// The first import of the app graph is slow on a cold cache.
+vi.setConfig({ testTimeout: 60_000 });
+
 describe("GET /health/storage", () => {
   it("reports own mode and ok by default; /health is unchanged", async () => {
     vi.resetModules();

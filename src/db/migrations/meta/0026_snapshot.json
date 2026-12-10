@@ -1,5 +1,5 @@
 {
-  "id": "01396e65-ab2e-4809-89ad-637ef9e17bda",
+  "id": "5d64ff37-4aa1-41e5-bfb9-f21c16bc86b9",
   "prevId": "536b1025-d029-449b-beeb-63864a6be320",
   "version": "7",
   "dialect": "postgresql",
@@ -2855,11 +2855,12 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "s3_deletion_queues_object_key_unique": {
-          "name": "s3_deletion_queues_object_key_unique",
-          "nullsNotDistinct": false,
+        "s3_deletion_queues_object_key_bucket_unique": {
+          "name": "s3_deletion_queues_object_key_bucket_unique",
+          "nullsNotDistinct": true,
           "columns": [
-            "object_key"
+            "object_key",
+            "bucket"
           ]
         }
       },

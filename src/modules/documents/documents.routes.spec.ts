@@ -868,7 +868,7 @@ describe("DELETE /api/v1/documents/:id/permanent", () => {
     const queued = fakeDb.find(/^insert into "s3_deletion_queues"/);
     expect(queued).toHaveLength(1);
     expect(queued[0]!.params).toContain(KEY);
-    expect(queued[0]!.sql).toMatch(/on conflict \("object_key"\) do nothing/);
+    expect(queued[0]!.sql).toMatch(/on conflict \("object_key","bucket"\) do nothing/);
   });
 
   it("hard delete still answers 200 when queueing the failed S3 key fails too", async () => {

@@ -713,7 +713,7 @@ export const documentsService = {
         await db
           .insert(s3DeletionQueuesTable)
           .values({ objectKey, bucket })
-          .onConflictDoNothing({ target: s3DeletionQueuesTable.objectKey });
+          .onConflictDoNothing({ target: [s3DeletionQueuesTable.objectKey, s3DeletionQueuesTable.bucket] });
       } catch (queueErr) {
         // The row is gone, so the object is unreachable; this only leaves an
         // orphan for manual cleanup. Failing the request would not help: a

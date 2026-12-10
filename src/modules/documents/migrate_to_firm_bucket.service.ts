@@ -282,7 +282,7 @@ export const createDbMigrationStore = (
       await tx
         .insert(s3DeletionQueuesTable)
         .values({ objectKey: doc.documentKey, bucket: ownBucketName })
-        .onConflictDoNothing({ target: s3DeletionQueuesTable.objectKey });
+        .onConflictDoNothing({ target: [s3DeletionQueuesTable.objectKey, s3DeletionQueuesTable.bucket] });
       return true;
     }),
 });

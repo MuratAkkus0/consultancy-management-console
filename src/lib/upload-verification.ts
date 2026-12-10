@@ -58,7 +58,7 @@ export const discardRejectedUpload = async (
       .insert(s3DeletionQueuesTable)
       .values({ objectKey, bucket: bucket ?? null, nextAttemptAt: notBefore })
       .onConflictDoUpdate({
-        target: s3DeletionQueuesTable.objectKey,
+        target: [s3DeletionQueuesTable.objectKey, s3DeletionQueuesTable.bucket],
         set: {
           nextAttemptAt: sql`greatest(${s3DeletionQueuesTable.nextAttemptAt}, excluded.next_attempt_at)`,
         },

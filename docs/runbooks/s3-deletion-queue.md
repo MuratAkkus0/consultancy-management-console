@@ -201,3 +201,19 @@ After the firm re-grants access (same role ARN and ExternalId) the next probe
 document migration is `npm run documents:migrate-to-firm`
 (`scripts/migrate-documents-to-firm-bucket.ts`): dry run by default, `--apply`
 copies, verifies SHA-256 + size, switches the row and queues the old object.
+
+### Queue rows are per (key, bucket)
+
+After a migration the same key exists in the own and the firm bucket, so
+`s3_deletion_queues` is unique on `(object_key, bucket)` (`NULL` = own bucket,
+`NULLS NOT DISTINCT`). A pending own-bucket row therefore never hides the
+firm-bucket deletion of the same document. Account erasure and hard delete
+queue each object with the bucket of its row.
+
+### Role policy the app needs in the firm account
+
+`s3:PutObject`, `s3:GetObject`, `s3:DeleteObject`, `s3:DeleteObjectVersion` on
+`<bucket>/private/*` (this includes the probe prefix `private/_probe/`), and
+`s3:ListBucket` on the bucket with prefix `private/`. Without `s3:ListBucket`
+S3 answers 403 instead of 404 for a missing object, and the app reports that
+as a generic 503 and state `degraded`, not "document not found".
