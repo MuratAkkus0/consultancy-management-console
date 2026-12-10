@@ -12,10 +12,21 @@ import {
   isUniqueViolation,
 } from "../../lib/service-helpers.js";
 import { privacyNoticeContentHash } from "./privacy-notice.js";
+import {
+  passportColumns,
+  publicPassportFields,
+} from "../../lib/passport-number.js";
 
 export const onboardingService = {
   create: async (userId: string, data: CreateOnboardingDto) => {
-    const { gpa, languages, targetCountries, privacyNotice, ...rest } = data;
+    const {
+      gpa,
+      languages,
+      targetCountries,
+      privacyNotice,
+      passportNumber,
+      ...rest
+    } = data;
 
     try {
       return await db.transaction(async (tx) => {
@@ -23,6 +34,8 @@ export const onboardingService = {
           .insert(studentProfilesTable)
           .values({
             ...rest,
+            ...(passportNumber !== undefined &&
+              passportColumns(passportNumber, userId)),
             userId,
             gpa: gpa === undefined ? undefined : String(gpa),
           })
@@ -64,7 +77,7 @@ export const onboardingService = {
           contentHash: privacyNoticeContentHash(privacyNotice),
         });
 
-        return profile;
+        return publicPassportFields(profile);
       });
     } catch (err) {
       // A bad languageId/countryId fails the FK before any unique check.

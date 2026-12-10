@@ -61,6 +61,29 @@ router.get(
   studentsController.getById,
 );
 
+registerRoute({
+  method: "get",
+  path: "/api/v1/students/:id/passport-number",
+  tags: ["Students"],
+  summary: "Reveal a student's full passport number",
+  description:
+    "Only the student themself and the consultant actively assigned to them. Every call writes an audit log line (who, when; never the number). Admins get 403. All other endpoints return only passportNumberLast4 and passportNumberSet.",
+  request: { params: uuidParamSchema },
+  responses: {
+    200: { description: "{ passportNumber: string | null }" },
+    401: { description: "Not authenticated" },
+    403: { description: "Student or consultant role required" },
+    404: { description: "Not your student / not found" },
+  },
+});
+router.get(
+  "/:id/passport-number",
+  requireAuth,
+  requireRole("student", "consultant"),
+  validateParams(uuidParamSchema),
+  studentsController.revealPassportNumber,
+);
+
 // Soft-delete a student by id (default delete)
 registerRoute({
   method: "delete",

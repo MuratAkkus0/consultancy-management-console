@@ -30,6 +30,30 @@ const user = {
   passportNumber: "U12345678",
 };
 
+describe("passport number redaction (AKK-809)", () => {
+  const NUMBER = "U12345678";
+
+  it.each([
+    ["camelCase", { passportNumber: NUMBER }],
+    ["snake_case", { passport_number: NUMBER }],
+    ["nested one level", { profile: { passportNumber: NUMBER } }],
+    ["nested snake_case", { row: { passport_number: NUMBER } }],
+    [
+      "nested two levels",
+      { user: { studentProfile: { passportNumber: NUMBER } } },
+    ],
+    ["nested three levels", { a: { b: { c: { passport_number: NUMBER } } } }],
+    ["ciphertext column", { profile: { passportNumberEnc: NUMBER } }],
+    ["raw column", { row: { passport_number_enc: NUMBER } }],
+  ])("redacts %s", (_name, payload) => {
+    const { log, output } = capture();
+    log.info(payload, "profile loaded");
+
+    expect(output()).toContain("[redacted]");
+    expect(output()).not.toContain(NUMBER);
+  });
+});
+
 describe("logger redaction", () => {
   it("redacts user.email and user.password", () => {
     const { log, output } = capture();

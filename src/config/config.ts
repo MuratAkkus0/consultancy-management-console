@@ -58,6 +58,12 @@ export const config = {
     level: env.LOG_LEVEL,
   },
 
+  passportEncryption: {
+    key: env.PASSPORT_ENC_KEY,
+    keyId: env.PASSPORT_ENC_KEY_ID,
+    previousKeys: env.PASSPORT_ENC_PREVIOUS_KEYS,
+  },
+
   smtp: env.SMTP_HOST
     ? {
         host: env.SMTP_HOST,

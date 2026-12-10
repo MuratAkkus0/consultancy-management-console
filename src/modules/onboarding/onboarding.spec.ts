@@ -131,7 +131,11 @@ describe("POST /api/v1/onboarding", () => {
     const res = await post({ ...minimal, userId: ids.otherStudent });
 
     expect(res.status).toBe(201);
-    expect(res.body).toEqual(profile);
+    expect(res.body).toEqual({
+      ...profile,
+      passportNumberLast4: null,
+      passportNumberSet: false,
+    });
     expect(fakeDb.writes).toHaveLength(2);
     const [insert] = fakeDb.writes;
     expect(insert!.sql).toMatch(/^insert into "student_profiles"/);

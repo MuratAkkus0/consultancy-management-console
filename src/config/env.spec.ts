@@ -45,6 +45,9 @@ const ALL_KEYS = [
   "VAPID_PUBLIC_KEY",
   "VAPID_PRIVATE_KEY",
   "VAPID_SUBJECT",
+  "PASSPORT_ENC_KEY",
+  "PASSPORT_ENC_KEY_ID",
+  "PASSPORT_ENC_PREVIOUS_KEYS",
 ];
 
 const loadEnv = async (over: Record<string, string | undefined> = {}) => {
@@ -138,6 +141,10 @@ describe("env", () => {
     ["S3_DELETION_WORKER_ENABLED", "no"],
     ["SMTP_SECURE", "yes"],
     ["VAPID_SUBJECT", "http://insecure.test"],
+    ["PASSPORT_ENC_KEY", "short"],
+    ["PASSPORT_ENC_KEY_ID", "bad id!"],
+    ["PASSPORT_ENC_PREVIOUS_KEYS", "k0:short"],
+    ["PASSPORT_ENC_PREVIOUS_KEYS", "k0:a:b"],
   ])("exits with code 1 when %s=%j", async (key, value) => {
     const exit = vi
       .spyOn(process, "exit")
@@ -152,5 +159,44 @@ describe("env", () => {
 
     expect(exit).toHaveBeenCalledWith(1);
     expect(error).toHaveBeenCalledWith(expect.stringContaining(`  - ${key}`));
+  });
+});
+
+describe("passport encryption key (AKK-809)", () => {
+  const key = Buffer.alloc(32, 1).toString("base64");
+
+  it("defaults the key id and treats an empty key as unset outside production", async () => {
+    const env = await loadEnv({ PASSPORT_ENC_KEY: "" });
+    expect(env.PASSPORT_ENC_KEY).toBeUndefined();
+    expect(env.PASSPORT_ENC_KEY_ID).toBe("k1");
+  });
+
+  it("is required in production: the server refuses to start without it", async () => {
+    const exit = vi
+      .spyOn(process, "exit")
+      .mockImplementation((code?: string | number | null) => {
+        throw new Error(`exit ${code}`);
+      });
+    const error = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    await expect(loadEnv({ NODE_ENV: "production" })).rejects.toThrow("exit 1");
+
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(error).toHaveBeenCalledWith(
+      expect.stringContaining("  - PASSPORT_ENC_KEY"),
+    );
+  });
+
+  it("boots in production with a valid key and previous keys", async () => {
+    const env = await loadEnv({
+      NODE_ENV: "production",
+      PASSPORT_ENC_KEY: key,
+      PASSPORT_ENC_KEY_ID: "k2",
+      PASSPORT_ENC_PREVIOUS_KEYS: `k1:${key}`,
+    });
+    expect(env.PASSPORT_ENC_KEY).toBe(key);
+    expect(env.PASSPORT_ENC_KEY_ID).toBe("k2");
   });
 });

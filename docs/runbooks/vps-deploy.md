@@ -499,6 +499,41 @@ end time.
    restore point in writing and ask them to confirm every erasure since then;
    redo the ones they name in the admin UI. Record their answer.
 
+## Passport-number encryption (AKK-809)
+
+Passport numbers are encrypted in the database (AES-256-GCM, column
+`student_profiles.passport_number_enc`); the API returns only the last four
+digits (`passportNumberLast4`, `passportNumberSet`). The full number is
+available through `GET /students/:id/passport-number` for the student and
+the assigned consultant only; every call writes an audit log line (who,
+when, never the number). Admins see the masked value only.
+
+**Key.** `PASSPORT_ENC_KEY` (32 random bytes, base64: `openssl rand -base64 32`)
+and `PASSPORT_ENC_KEY_ID` (default `k1`) go into the installation's
+`VPS_ENV_FILE` secret. Production **refuses to start without the key**, so
+set it before the release that contains this change. Generate one key per
+installation, never commit it, never reuse it across installations. Residual
+risk to state in the AVV: the key sits on the same host as the database, so
+root on the host can decrypt; the gain is that dumps, off-host copies and
+DB-only access no longer hold plaintext. **Losing the key loses the numbers**:
+keep a copy in the owner's password manager, not in the backups next to the
+dumps.
+
+**Rotation.** Set a new `PASSPORT_ENC_KEY` with a new `PASSPORT_ENC_KEY_ID`
+(`k2`) and move the old one to `PASSPORT_ENC_PREVIOUS_KEYS="k1:<base64>"`.
+New writes use `k2`, old rows stay readable. Re-encrypting old rows is not
+part of v1.
+
+**Rollout (once per installation).**
+1. Add the key to `VPS_ENV_FILE`, deploy. The migration only adds columns;
+   the plaintext column stays, and the API already returns masked values.
+2. Run the backfill as the installation user (idempotent, counts only):
+   `node dist/jobs/passport-backfill.js --dry-run`, then without the flag.
+3. Verify: `node dist/jobs/passport-backfill.js --verify` must exit 0
+   (`pending`, `mismatched`, `undecryptable` all 0).
+4. Only then deploy the second migration (drops `passport_number`). Until
+   then, rolling back the release loses nothing.
+
 ## Migration refused (exit 4)
 
 The target database has tables but no drizzle journal: it was created by

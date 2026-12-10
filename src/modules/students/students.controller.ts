@@ -3,6 +3,7 @@ import createHttpError from "http-errors";
 import { studentsService } from "./students.service.js";
 import type { PaginationParams, UuidParam } from "../../lib/validators.js";
 import type { User } from "../../db/types.js";
+import { logger } from "../../lib/logger.js";
 
 export const studentsController = {
   list: async (req: Request, res: Response, next: NextFunction) => {
@@ -31,6 +32,38 @@ export const studentsController = {
         throw createHttpError(404, "Student not found.");
       }
       res.json(student);
+    } catch (err) {
+      next(err);
+    }
+  },
+  // Audit line: who looked, at whom, when. Never the number itself.
+  revealPassportNumber: async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ) => {
+    try {
+      const { id } = req.params as unknown as UuidParam;
+      const actor = req.user as User;
+      const passportNumber = await studentsService.revealPassportNumber(
+        actor,
+        id,
+      );
+      if (passportNumber === undefined) {
+        throw createHttpError(404, "Student not found.");
+      }
+      logger.info(
+        {
+          audit: "passport_number_revealed",
+          actorId: actor.id,
+          actorRole: actor.role,
+          studentId: id,
+          at: new Date().toISOString(),
+        },
+        "passport number revealed",
+      );
+      res.set("Cache-Control", "no-store");
+      res.json({ passportNumber });
     } catch (err) {
       next(err);
     }

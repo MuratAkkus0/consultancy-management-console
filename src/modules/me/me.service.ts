@@ -17,6 +17,10 @@ import type {
   EditStudentSelfDTO,
 } from "./me.types.js";
 import { anonymizeUser, softDeleteUser } from "../../lib/service-helpers.js";
+import {
+  passportColumns,
+  withPublicPassport,
+} from "../../lib/passport-number.js";
 
 const hasKeys = (obj: object | undefined): obj is object =>
   obj !== undefined && Object.keys(obj).length > 0;
@@ -37,7 +41,7 @@ export const meService = {
       throw createHttpError(404, "User not found.");
     }
 
-    return user;
+    return withPublicPassport(user);
   },
 
   editOwnProfile: async (userId: string, role: UserRole, data: EditSelfDTO) => {
@@ -51,9 +55,14 @@ export const meService = {
       if (role === "student") {
         const { studentProfile } = data as EditStudentSelfDTO;
         if (hasKeys(studentProfile)) {
+          const { passportNumber, ...profileFields } = studentProfile;
           await tx
             .update(studentProfilesTable)
-            .set(studentProfile)
+            .set({
+              ...profileFields,
+              ...(passportNumber !== undefined &&
+                passportColumns(passportNumber, userId)),
+            })
             .where(
               and(
                 eq(studentProfilesTable.userId, userId),
@@ -99,7 +108,7 @@ export const meService = {
       });
     });
 
-    return updated;
+    return updated && withPublicPassport(updated);
   },
   softDeleteById: async (id: string, userRole: UserRole) => {
     return await softDeleteUser(id, userRole);
