@@ -192,6 +192,49 @@ describe("appendErasure", () => {
   });
 });
 
+describe("storage deletion pending (AKK-820)", () => {
+  beforeEach(() => {
+    env.ERASURE_LEDGER_PATH = join(tmpdir(), "unused");
+  });
+
+  it("writes the extra key only when asked and the line parses back", async () => {
+    const d = await mkdtemp(join(tmpdir(), "ledger-pending-"));
+    const p = join(d, "l.jsonl");
+    try {
+      await appendErasure({ userId: A, role: "student" }, { path: p });
+      await appendErasure(
+        { userId: B, role: "student", storageDeletionPending: true },
+        { path: p },
+      );
+      const lines = (await readFile(p, "utf8")).trim().split("\n");
+      expect(Object.keys(JSON.parse(lines[0]!))).toEqual([
+        "v",
+        "ts",
+        "userId",
+        "role",
+        "action",
+      ]);
+      expect(JSON.parse(lines[1]!)).toMatchObject({
+        userId: B,
+        storage: "deletion_pending",
+      });
+      const parsed = parseLedger(`${lines.join("\n")}\n`);
+      expect(parsed[1]!.storage).toBe("deletion_pending");
+    } finally {
+      await rm(d, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects any other value or extra key", () => {
+    expect(() => parseLedger(line({ ...valid, storage: "done" }))).toThrow(
+      LedgerCorruptError,
+    );
+    expect(() =>
+      parseLedger(line({ ...valid, storage: "deletion_pending", x: 1 })),
+    ).toThrow(LedgerCorruptError);
+  });
+});
+
 describe("parseLedger", () => {
   it("parses well-formed lines and an empty ledger", () => {
     expect(parseLedger("")).toEqual([]);

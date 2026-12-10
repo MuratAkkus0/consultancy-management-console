@@ -5,6 +5,9 @@
 //
 // One line per erasure, exactly these keys, nothing else:
 //   {"v":1,"ts":"<UTC ISO>","userId":"<uuid>","role":"student|consultant|admin","action":"anonymize"}
+// An erasure made while the firm's storage is revoked (AKK-820) carries one
+// extra key, "storage":"deletion_pending": the database rows are gone but the
+// document bytes are still queued in s3_deletion_queues. The replay ignores it.
 // No name, no e-mail, no free text. The file is mode 600; in production it is
 // ~cmp_<inst>/state/erasure-ledger.jsonl (ERASURE_LEDGER_PATH, required there).
 //
@@ -28,6 +31,7 @@ const ROLES = [
   "student",
 ] as const satisfies readonly UserRole[];
 const KEYS = ["v", "ts", "userId", "role", "action"] as const;
+const STORAGE_KEY = "storage";
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
@@ -38,6 +42,8 @@ export interface ErasureEntry {
   userId: string;
   role: UserRole;
   action: "anonymize";
+  // Set only when document bytes could not be deleted yet (storage revoked).
+  storage?: "deletion_pending";
 }
 
 // The message carries the line number only, never the line: a corrupt line
@@ -76,6 +82,7 @@ export const serializeEntry = (entry: ErasureEntry): string =>
     userId: entry.userId,
     role: entry.role,
     action: entry.action,
+    ...(entry.storage ? { storage: entry.storage } : {}),
   });
 
 const isEntry = (value: unknown): value is ErasureEntry => {
@@ -83,10 +90,17 @@ const isEntry = (value: unknown): value is ErasureEntry => {
     return false;
   }
   const keys = Object.keys(value);
-  if (keys.length !== KEYS.length || !KEYS.every((k) => keys.includes(k))) {
+  const hasStorage = keys.includes(STORAGE_KEY);
+  if (
+    keys.length !== KEYS.length + (hasStorage ? 1 : 0) ||
+    !KEYS.every((k) => keys.includes(k))
+  ) {
     return false;
   }
   const e = value as Record<string, unknown>;
+  if (hasStorage && e[STORAGE_KEY] !== "deletion_pending") {
+    return false;
+  }
   return (
     e.v === LEDGER_VERSION &&
     typeof e.ts === "string" &&
@@ -190,7 +204,11 @@ export const ensureLedger = (path: string): Promise<void> =>
 // caller runs this inside the erasure transaction, so a throw rolls it back.
 // Returns false when the ledger is disabled (no path outside production).
 export const appendErasure = (
-  { userId, role }: { userId: string; role: UserRole },
+  {
+    userId,
+    role,
+    storageDeletionPending = false,
+  }: { userId: string; role: UserRole; storageDeletionPending?: boolean },
   {
     path = resolveLedgerPath(),
     now = new Date(),
@@ -205,6 +223,7 @@ export const appendErasure = (
     userId,
     role,
     action: "anonymize",
+    ...(storageDeletionPending ? { storage: "deletion_pending" as const } : {}),
   };
   if (!isEntry(entry)) {
     // Never write a line the replay would reject.
