@@ -55,7 +55,18 @@ __API_HOST__ {
 		max_size __MAX_BODY__
 	}
 
-	reverse_proxy 127.0.0.1:__APP_PORT__
+	# /health/storage is for the host only (deploy/health-snapshot.sh and
+	# src/jobs/check-storage.ts call 127.0.0.1:APP_PORT directly). It is
+	# unauthenticated and tells whether a firm bucket is used and whether access
+	# was revoked, so it must not be reachable through the public host (AKK-837).
+	@health_storage path /health/storage /health/storage/*
+	handle @health_storage {
+		respond 404
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:__APP_PORT__
+	}
 
 	handle_errors {
 		respond "{err.status_code} {err.status_text}"
