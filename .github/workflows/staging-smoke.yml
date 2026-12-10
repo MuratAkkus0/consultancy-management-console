@@ -104,6 +104,8 @@ jobs:
       PENDING_UPLOAD_CLEANUP_ENABLED: "false"
       # Required in production (AKK-542); the server creates the file.
       ERASURE_LEDGER_PATH: ${{ github.workspace }}/out/state/erasure-ledger.jsonl
+      # Required in production (AKK-809). Throw-away value: 32 bytes, base64.
+      PASSPORT_ENC_KEY: c21va2Utb25seS1ub3QtYS1yZWFsLWtleS0wMDAwMDA=
       BETTER_AUTH_SECRET: smoke-only-not-a-real-secret-0123456789abcdef
       BETTER_AUTH_URL: http://api.smoke.test:3001
       ALLOWED_ORIGINS: http://app.smoke.test:3010

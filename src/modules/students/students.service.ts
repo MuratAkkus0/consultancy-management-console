@@ -1,8 +1,19 @@
 import { and, eq, isNull, ne } from "drizzle-orm";
-import { consultantAssignmentsTable, db, users } from "../../db/index.js";
+import {
+  consultantAssignmentsTable,
+  db,
+  passportNumberRevealsTable,
+  studentProfilesTable,
+  users,
+} from "../../db/index.js";
 import { userIdentityColumns } from "../../db/selections.js";
 import createHttpError from "http-errors";
 import { anonymizeUser, softDeleteUser } from "../../lib/service-helpers.js";
+import {
+  decryptPassportNumber,
+  withPublicPassport,
+} from "../../lib/passport-number.js";
+import type { UserRole } from "../../db/types.js";
 
 export const studentsService = {
   list: async (page: number, limit: number) => {
@@ -30,7 +41,7 @@ export const studentsService = {
       db.$count(users, where),
     ]);
 
-    return { data, total };
+    return { data: data.map(withPublicPassport), total };
   },
 
   getById: async (id: string) => {
@@ -53,7 +64,7 @@ export const studentsService = {
       },
     });
 
-    return student ?? null;
+    return student ? withPublicPassport(student) : null;
   },
 
   // Ownership is enforced in the WHERE: the profile is returned only when its
@@ -89,8 +100,69 @@ export const studentsService = {
       },
     });
 
-    return student ?? null;
+    return student ? withPublicPassport(student) : null;
   },
+
+  // The only place the full passport number leaves the server. Allowed for
+  // the student themself and for a consultant actively assigned to them;
+  // anyone else (including every admin) gets undefined, which the controller
+  // turns into 404. Returns null when the student has no passport number.
+  revealPassportNumber: async (
+    actor: { id: string; role: UserRole },
+    studentId: string,
+  ) => {
+    if (actor.role === "student") {
+      if (actor.id !== studentId) return undefined;
+    } else if (actor.role === "consultant") {
+      const [assignment] = await db
+        .select({ id: consultantAssignmentsTable.id })
+        .from(consultantAssignmentsTable)
+        .where(
+          and(
+            eq(consultantAssignmentsTable.consultantId, actor.id),
+            eq(consultantAssignmentsTable.studentId, studentId),
+            isNull(consultantAssignmentsTable.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (!assignment) return undefined;
+    } else {
+      return undefined;
+    }
+
+    const [profile] = await db
+      .select({
+        enc: studentProfilesTable.passportNumberEnc,
+        legacy: studentProfilesTable.passportNumber,
+      })
+      .from(studentProfilesTable)
+      .where(
+        and(
+          eq(studentProfilesTable.userId, studentId),
+          isNull(studentProfilesTable.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (!profile) return undefined;
+    if (profile.enc) return decryptPassportNumber(profile.enc, studentId);
+    return profile.legacy ?? null;
+  },
+
+  // Audit row for a reveal (who, whose, when, request id). Written before the
+  // number is sent: if it cannot be stored, nothing is revealed.
+  recordPassportReveal: async (
+    actor: { id: string; role: UserRole },
+    studentId: string,
+    requestId: string | undefined,
+  ) => {
+    await db.insert(passportNumberRevealsTable).values({
+      actorId: actor.id,
+      actorRole: actor.role,
+      subjectId: studentId,
+      requestId: requestId ?? null,
+    });
+  },
+
   softDeleteById: async (id: string) => {
     return await softDeleteUser(id, "student");
   },

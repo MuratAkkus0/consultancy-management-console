@@ -71,9 +71,11 @@ const EnvObjectSchema = z.object({
       .optional(),
   ),
   FIRM_S3_REGION: emptyAsUnset(
-    z.enum(FIRM_S3_REGION_ALLOW_LIST, {
-      error: `must be one of: ${FIRM_S3_REGION_ALLOW_LIST.join(", ")}`,
-    }).optional(),
+    z
+      .enum(FIRM_S3_REGION_ALLOW_LIST, {
+        error: `must be one of: ${FIRM_S3_REGION_ALLOW_LIST.join(", ")}`,
+      })
+      .optional(),
   ),
   FIRM_S3_ROLE_ARN: emptyAsUnset(
     z
@@ -149,6 +151,52 @@ const EnvObjectSchema = z.object({
       .optional(),
   ),
 
+  // Passport-number encryption at rest (AKK-809). AES-256-GCM key, 32 random
+  // bytes as base64 (openssl rand -base64 32). Required in production: the
+  // server refuses to start without it. Never commit it, never log it.
+  // PASSPORT_ENC_KEY_ID names the current key and is stored with every value
+  // so a rotated key can still decrypt old rows; PASSPORT_ENC_PREVIOUS_KEYS
+  // lists retired keys as "kid:base64,kid:base64".
+  PASSPORT_ENC_KEY: emptyAsUnset(
+    z
+      .string()
+      .refine(
+        (v) => Buffer.from(v, "base64").length === 32,
+        "must be 32 bytes, base64 encoded (openssl rand -base64 32)",
+      )
+      .optional(),
+  ),
+  PASSPORT_ENC_KEY_ID: emptyAsUnset(
+    z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,32}$/, "1-32 chars: letters, digits, _ or -")
+      .default("k1"),
+  ),
+  PASSPORT_ENC_PREVIOUS_KEYS: emptyAsUnset(
+    z
+      .string()
+      .refine(
+        (v) =>
+          v.split(",").every((entry) => {
+            const [kid, key, ...extra] = entry.trim().split(":");
+            return (
+              extra.length === 0 &&
+              /^[A-Za-z0-9_-]{1,32}$/.test(kid ?? "") &&
+              Buffer.from(key ?? "", "base64").length === 32
+            );
+          }),
+        'must be "kid:base64key" pairs separated by commas, keys of 32 bytes',
+      )
+      .optional(),
+  ),
+
+  // Reveals of a full passport number allowed per user and hour.
+  PASSPORT_REVEAL_LIMIT_PER_HOUR: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(10),
+
   // Where the time the firm's storage entered `revoked` is kept, so a restart
   // or deploy does not reset the 7-day alert clock (AKK-827). Absolute path.
   // The backend systemd unit sets it to %h/state/storage-state.json. Unset
@@ -190,6 +238,17 @@ const EnvObjectSchema = z.object({
     .optional(),
 });
 
+const EnvSchema = EnvObjectSchema.superRefine((value, ctx) => {
+  if (value.NODE_ENV === "production" && !value.PASSPORT_ENC_KEY) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["PASSPORT_ENC_KEY"],
+      message: "is required in production (openssl rand -base64 32)",
+    });
+  }
+  withFirmRules(value, ctx);
+});
+
 const FIRM_KEYS = [
   "FIRM_S3_BUCKET",
   "FIRM_S3_ROLE_ARN",
@@ -201,7 +260,10 @@ const FIRM_KEYS = [
 // The firm settings only work as a complete set. A partial set is a
 // misconfiguration even in "own" mode, where a complete set keeps rows that
 // were migrated to the firm bucket readable.
-const EnvSchema = EnvObjectSchema.superRefine((value, ctx) => {
+const withFirmRules = (
+  value: z.infer<typeof EnvObjectSchema>,
+  ctx: z.RefinementCtx,
+) => {
   const set = FIRM_KEYS.filter((key) => value[key] !== undefined);
   const needed = value.STORAGE_MODE === "firm" || set.length > 0;
   if (!needed) return;
@@ -217,7 +279,7 @@ const EnvSchema = EnvObjectSchema.superRefine((value, ctx) => {
       });
     }
   }
-});
+};
 
 // Validate
 const parsed = EnvSchema.safeParse(process.env);

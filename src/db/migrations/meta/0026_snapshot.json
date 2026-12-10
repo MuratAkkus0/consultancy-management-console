@@ -1,5 +1,5 @@
 {
-  "id": "5d64ff37-4aa1-41e5-bfb9-f21c16bc86b9",
+  "id": "de07653b-bb2c-4dbd-903c-00242e218054",
   "prevId": "536b1025-d029-449b-beeb-63864a6be320",
   "version": "7",
   "dialect": "postgresql",
@@ -678,6 +678,18 @@
         "passport_number": {
           "name": "passport_number",
           "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "passport_number_enc": {
+          "name": "passport_number_enc",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "passport_number_last4": {
+          "name": "passport_number_last4",
+          "type": "varchar(4)",
           "primaryKey": false,
           "notNull": false
         },
@@ -2636,12 +2648,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "bucket": {
-          "name": "bucket",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "mime_type": {
           "name": "mime_type",
           "type": "text",
@@ -2776,18 +2782,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "bucket": {
-          "name": "bucket",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "blocked_reason": {
-          "name": "blocked_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "attempts": {
           "name": "attempts",
           "type": "integer",
@@ -2855,12 +2849,11 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "s3_deletion_queues_object_key_bucket_unique": {
-          "name": "s3_deletion_queues_object_key_bucket_unique",
-          "nullsNotDistinct": true,
+        "s3_deletion_queues_object_key_unique": {
+          "name": "s3_deletion_queues_object_key_unique",
+          "nullsNotDistinct": false,
           "columns": [
-            "object_key",
-            "bucket"
+            "object_key"
           ]
         }
       },

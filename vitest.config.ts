@@ -8,7 +8,12 @@ export default defineConfig({
     environment: "node",
     // Route specs fire hundreds of requests at one app instance; the default
     // API limit (100/min per IP) would answer them with 429.
-    env: { RATE_LIMIT_MAX: "100000" },
+    env: {
+      RATE_LIMIT_MAX: "100000",
+      PASSPORT_REVEAL_LIMIT_PER_HOUR: "1000",
+      // A fixed throw-away key (32 zero-ish bytes), test runs only.
+      PASSPORT_ENC_KEY: Buffer.alloc(32, 7).toString("base64"),
+    },
     // Build output and agent worktrees contain copies of the specs.
     exclude: [
       ...configDefaults.exclude,

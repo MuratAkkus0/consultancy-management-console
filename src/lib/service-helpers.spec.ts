@@ -363,6 +363,8 @@ describe("softDeleteUser", () => {
     const [update] = fakeDb.find(/^update "student_profiles"/);
     expect(setValues(update!)).toEqual({
       passport_number: null,
+      passport_number_enc: null,
+      passport_number_last4: null,
       deleted_at: expect.any(String),
       updated_at: expect.any(String),
     });
