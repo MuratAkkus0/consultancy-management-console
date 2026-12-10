@@ -40,6 +40,7 @@ schema_regex() {
     '"backend":\{"active_state":"(active|inactive|failed|activating|deactivating|reloading|unknown)",' \
     '"health_http":(0|[1-5][0-9]{2}),"deadletter_check_failed":(true|false)\},' \
     '"deadletter_alerts_24h":[0-9]{1,6},' \
+    '"storage_state":"(ok|degraded|revoked|unknown)","storage_alerts_24h":[0-9]{1,6},' \
     '"last_backup":\{"at":('"$TS"'|null),"size_bytes":[0-9]{1,15},"s3_readback":"(ok|failed|unknown)"\},' \
     '"local_dumps":[0-9]{1,4},"disk_used_pct":[0-9]{1,3}\}$'
 }

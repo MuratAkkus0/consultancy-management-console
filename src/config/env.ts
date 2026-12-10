@@ -149,6 +149,17 @@ const EnvObjectSchema = z.object({
       .optional(),
   ),
 
+  // Where the time the firm's storage entered `revoked` is kept, so a restart
+  // or deploy does not reset the 7-day alert clock (AKK-827). Absolute path.
+  // The backend systemd unit sets it to %h/state/storage-state.json. Unset
+  // keeps it in memory only (local development, tests).
+  STORAGE_STATE_PATH: emptyAsUnset(
+    z
+      .string()
+      .refine((p) => p.startsWith("/"), "must be an absolute path")
+      .optional(),
+  ),
+
   LOG_LEVEL: z
     .enum(["fatal", "error", "warn", "info", "debug", "trace"])
     .default("info"),

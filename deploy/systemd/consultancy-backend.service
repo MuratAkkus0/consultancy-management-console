@@ -20,6 +20,9 @@ WorkingDirectory=%h/apps/consultancy-backend/current
 # folder. Required in production. A value in .env wins over this default
 # (EnvironmentFile= overrides Environment=).
 Environment=ERASURE_LEDGER_PATH=%h/state/erasure-ledger.jsonl
+# When the firm storage entered `revoked` (AKK-827): survives a restart, so the
+# 7-day alert clock is not reset by a deploy.
+Environment=STORAGE_STATE_PATH=%h/state/storage-state.json
 # The app's .env comes from the VPS_ENV_FILE GitHub secret. app.env is written
 # on the server by deploy/infra/install.sh and holds DATABASE_URL and
 # AWS_REDIS_URL; it is listed last, so it wins over the same keys in .env.

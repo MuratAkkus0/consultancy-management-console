@@ -16,7 +16,13 @@ describe("GET /health/storage", () => {
     const res = await request(app).get("/health/storage");
 
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ mode: "own", state: "ok", reason: null });
+    expect(res.body).toMatchObject({
+      mode: "own",
+      state: "ok",
+      reason: null,
+      revokedSince: null,
+      alert: false,
+    });
     expect((await request(app).get("/health")).text).toBe("ok");
   });
 
@@ -38,7 +44,13 @@ describe("GET /health/storage", () => {
 
     const res = await request(app).get("/health/storage");
 
-    expect(res.body).toMatchObject({ mode: "firm", state: "revoked", reason: "assume_denied" });
+    expect(res.body).toMatchObject({
+      mode: "firm",
+      state: "revoked",
+      reason: "assume_denied",
+      alert: false,
+    });
+    expect(typeof res.body.revokedSince).toBe("string");
     const text = JSON.stringify(res.body);
     for (const secret of ["firm-docs-bucket", "123456789012", "e".repeat(40), "broker-secret", "AKIABROKER"]) {
       expect(text).not.toContain(secret);

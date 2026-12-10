@@ -29,8 +29,8 @@ run_health() {
   SSH_ORIGINAL_COMMAND="${1:-}" CMP_HEALTH_TEST_ROOT="$ROOT" bash "$HEALTH"
 }
 
-GOOD_PILOT='{"schema":1,"installation":"pilot","generated_at":"2026-12-06T12:00:00Z","release_sha":"0123456789abcdef0123456789abcdef01234567","backend":{"active_state":"active","health_http":200,"deadletter_check_failed":false},"deadletter_alerts_24h":0,"last_backup":{"at":"2026-12-06T03:31:02Z","size_bytes":123456,"s3_readback":"ok"},"local_dumps":14,"disk_used_pct":41}'
-GOOD_PROD='{"schema":1,"installation":"prod","generated_at":"2026-12-06T12:00:00Z","release_sha":null,"backend":{"active_state":"failed","health_http":0,"deadletter_check_failed":true},"deadletter_alerts_24h":3,"last_backup":{"at":null,"size_bytes":0,"s3_readback":"unknown"},"local_dumps":0,"disk_used_pct":7}'
+GOOD_PILOT='{"schema":1,"installation":"pilot","generated_at":"2026-12-06T12:00:00Z","release_sha":"0123456789abcdef0123456789abcdef01234567","backend":{"active_state":"active","health_http":200,"deadletter_check_failed":false},"deadletter_alerts_24h":0,"storage_state":"ok","storage_alerts_24h":0,"last_backup":{"at":"2026-12-06T03:31:02Z","size_bytes":123456,"s3_readback":"ok"},"local_dumps":14,"disk_used_pct":41}'
+GOOD_PROD='{"schema":1,"installation":"prod","generated_at":"2026-12-06T12:00:00Z","release_sha":null,"backend":{"active_state":"failed","health_http":0,"deadletter_check_failed":true},"deadletter_alerts_24h":3,"storage_state":"revoked","storage_alerts_24h":2,"last_backup":{"at":null,"size_bytes":0,"s3_readback":"unknown"},"local_dumps":0,"disk_used_pct":7}'
 put() { printf '%s\n' "$2" > "$ROOT/var/lib/cmp-health/$1/status.json"; }
 
 # --- 1. valid lines are printed, nothing else -------------------------------------
@@ -71,6 +71,7 @@ check_invalid "name in active_state" "${GOOD_PILOT/\"active_state\":\"active\"/\
 check_invalid "text in a number field" "${GOOD_PILOT/\"local_dumps\":14/\"local_dumps\":\"x\"}"
 check_invalid "other installation's name" "${GOOD_PILOT/\"installation\":\"pilot\"/\"installation\":\"prod\"}"
 check_invalid "health_http with a leading zero" "${GOOD_PILOT/\"health_http\":200/\"health_http\":000}"
+check_invalid "free text in storage_state" "${GOOD_PILOT/\"storage_state\":\"ok\"/\"storage_state\":\"arn:aws:iam::1:role/x\"}"
 check_invalid "empty file" ""
 check_invalid "over-long line" "$GOOD_PILOT$(head -c 2000 /dev/zero | tr '\0' ' ')"
 
@@ -111,7 +112,10 @@ esac
 FAKE
 cat > "$WORK/bin/curl" << 'FAKE'
 #!/usr/bin/env bash
-printf 200
+case "$*" in
+  *"/health/storage"*) printf '{"mode":"firm","state":"revoked","reason":"assume_denied","since":"x","revokedSince":"x","alert":false}' ;;
+  *) printf 200 ;;
+esac
 FAKE
 chmod +x "$WORK/bin/systemctl" "$WORK/bin/curl"
 H="$WORK/home"
@@ -125,6 +129,11 @@ touch -d '2026-12-05 03:30:00' "$H/backups/consultancy/consultancy-2026-12-05T03
   date -u -d '-2 hours' +"%Y-%m-%dT%H:%M:%SZ s3 deletion dead-letter check FAILED (journalctl ...)"
   date -u -d '-3 days' +"%Y-%m-%dT%H:%M:%SZ s3 deletion dead-letter check FAILED (journalctl ...)"
 } > "$H/.local/state/consultancy/s3-deadletter-alerts.log"
+{
+  date -u -d '-1 hour' +"%Y-%m-%dT%H:%M:%SZ firm storage check FAILED, exit 3"
+  date -u -d '-30 hours' +"%Y-%m-%dT%H:%M:%SZ firm storage check FAILED, exit 3"
+  date -u -d '-5 hours' +"%Y-%m-%dT%H:%M:%SZ firm storage check FAILED, exit 4"
+} > "$H/.local/state/consultancy/storage-alerts.log"
 # A secret in an env file the snapshot must never read.
 mkdir -p "$H/apps/consultancy-infra"
 echo "DATABASE_URL=postgresql://consultancy:topsecret@127.0.0.1:15433/consultancy" > "$H/apps/consultancy-infra/app.env"
@@ -145,8 +154,9 @@ else
 fi
 if grep -q "\"release_sha\":\"$SHA\"" <<< "$snap" && grep -q '"health_http":200' <<< "$snap" &&
   grep -q '"deadletter_alerts_24h":1,' <<< "$snap" && grep -q '"size_bytes":4096,"s3_readback":"ok"' <<< "$snap" &&
+  grep -q '"storage_state":"revoked","storage_alerts_24h":2,' <<< "$snap" &&
   grep -q '"local_dumps":2,' <<< "$snap"; then
-  pass "snapshot values: release sha, health 200, 1 alert in 24 h, newest dump size, read-back ok, 2 dumps"
+  pass "snapshot values: release sha, health 200, 1 alert in 24 h, storage revoked with 2 alerts in 24 h, newest dump size, read-back ok, 2 dumps"
 else
   fail "snapshot values wrong: $snap"
 fi

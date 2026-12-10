@@ -1,0 +1,12 @@
+# systemd USER unit for the installation user cmp_<inst>. Enabled by deploy/remote-release.sh once a
+# release is live and healthy.
+[Unit]
+Description=Hourly check of the firm storage state
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=5m
+
+[Install]
+WantedBy=timers.target
