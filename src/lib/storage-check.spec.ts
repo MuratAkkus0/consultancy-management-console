@@ -44,4 +44,10 @@ describe("storage check exit codes", () => {
     await run({ state: "revoked", reason: "assume_denied", revokedSince: "2026-01-01T00:00:00.000Z", alert: false, bucket: "b" }, l);
     expect(JSON.stringify(l.error.mock.calls)).not.toContain('"b"');
   });
+
+  it("drops an unknown reason or a bad date from the log line", async () => {
+    const l = log();
+    await run({ state: "revoked", reason: "arn:aws:iam::1:role/x", revokedSince: "not a date" }, l);
+    expect(l.error.mock.calls[0]?.[0]).toEqual({ state: "revoked", reason: null, revokedSince: null });
+  });
 });

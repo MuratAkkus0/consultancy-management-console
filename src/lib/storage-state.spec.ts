@@ -104,6 +104,9 @@ describe("storage health state machine", () => {
       const h = createStorageHealth(() => t, { store });
       expect(h.state()).toBe("ok");
       expect(h.revokedTooLong()).toBe(false);
+      t += REVOKED_ALERT_AFTER_MS; // long after the restart, before any probe
+      expect(h.status().alert).toBe(false); // alert only while revoked
+      t -= REVOKED_ALERT_AFTER_MS;
       t += 120_000; // the boot probes are denied again, later than 7 days
       revoke(h);
       expect(box.value).toBe(1_000);

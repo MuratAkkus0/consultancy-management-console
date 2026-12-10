@@ -11,7 +11,12 @@ import { logger } from "../lib/logger.js";
 import { runStorageCheck } from "../lib/storage-check.js";
 
 const log = logger.child({ module: "storage-check" });
-const port = Number(process.env.APP_PORT ?? 3001);
+// No default port: on a shared host a guess could read another installation.
+const port = Number(process.env.APP_PORT);
+if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+  log.error({ reason: "no_app_port" }, "storage check needs APP_PORT");
+  process.exit(2);
+}
 
 process.exitCode = await runStorageCheck({
   fetchHealth: async () => {

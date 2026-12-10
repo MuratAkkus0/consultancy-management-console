@@ -72,7 +72,7 @@ export const createStorageHealth = (
       since: new Date(since).toISOString(),
       revokedSince:
         revokedSince === null ? null : new Date(revokedSince).toISOString(),
-      alert: revokedTooLong(),
+      alert: state === "revoked" && revokedTooLong(),
     }),
     state: () => state,
     isRevoked: () => state === "revoked",

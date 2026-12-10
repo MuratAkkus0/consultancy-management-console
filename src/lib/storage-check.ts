@@ -47,7 +47,20 @@ export const runStorageCheck = async ({
     log.info({ state }, "storage ok");
     return EXIT_OK;
   }
-  const fields = { state, reason, revokedSince };
+  // Only known codes and a valid date are logged, whatever the answer holds.
+  const fields = {
+    state,
+    reason:
+      reason === "assume_denied" ||
+      reason === "policy_denied" ||
+      reason === "transient"
+        ? reason
+        : null,
+    revokedSince:
+      typeof revokedSince === "string" && !Number.isNaN(Date.parse(revokedSince))
+        ? new Date(revokedSince).toISOString()
+        : null,
+  };
   if (alert === true) {
     log.error(fields, "firm storage has been revoked for more than 7 days");
     return EXIT_REVOKED_TOO_LONG;
