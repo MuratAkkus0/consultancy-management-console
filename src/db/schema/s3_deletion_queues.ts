@@ -13,6 +13,11 @@ export const s3DeletionQueuesTable = pgTable(
   {
     id: uuid().defaultRandom().primaryKey(),
     objectKey: text("object_key").notNull().unique(),
+    // Bucket the object is in. Null = the installation's own bucket.
+    bucket: text("bucket"),
+    // Why the worker is not trying this row (e.g. storage_unavailable while
+    // the firm's access is revoked). Such rows do not count as dead letters.
+    blockedReason: text("blocked_reason"),
     attempts: integer("attempts").default(0).notNull(),
     lastError: text("last_error"),
     nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true })

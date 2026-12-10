@@ -32,12 +32,14 @@
     "seed:demo": "tsx --env-file=.env scripts/seed-demo.ts",
     "seed:demo:remove": "tsx --env-file=.env scripts/seed-demo-remove.ts",
     "seed:demo:check": "tsx --env-file=.env scripts/seed-demo-check.ts",
+    "documents:migrate-to-firm": "tsx --env-file=.env scripts/migrate-documents-to-firm-bucket.ts",
     "erasure:replay": "tsx --env-file=.env scripts/erasure-replay.ts",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1095.0",
+    "@aws-sdk/client-sts": "^3.1188.0",
     "@aws-sdk/s3-presigned-post": "^3.1184.0",
     "@aws-sdk/s3-request-presigner": "^3.1095.0",
     "@socket.io/redis-adapter": "^8.3.0",

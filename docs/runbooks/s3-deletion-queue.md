@@ -185,3 +185,19 @@ installation user), stops the worker. Every deploy rewrites
 installation's GitHub environment (`production` / `pilot`). A hand edit on the host therefore only lasts until the next
 deploy, so make the same change in the secret. Rows keep queuing and are drained after
 it is re-enabled. The check keeps running and still reports dead letters.
+
+## Firm-owned bucket: blocked rows (AKK-810)
+
+Rows carry a `bucket` (null = this installation's own bucket). When the firm
+removes our access (`GET /health/storage` shows `revoked`), deletions for the
+firm's bucket cannot run. The worker then keeps the row, sets
+`blocked_reason = 'storage_unavailable'`, retries every 30 min and does **not**
+count the attempt, so these rows never become dead letters and the check stays
+green. The signal is the storage state, not this queue: the app logs an error
+once the state has been `revoked` for more than 7 days.
+
+After the firm re-grants access (same role ARN and ExternalId) the next probe
+(at most 5 min) returns `ok` and the rows drain on their next retry. The
+document migration is `npm run documents:migrate-to-firm`
+(`scripts/migrate-documents-to-firm-bucket.ts`): dry run by default, `--apply`
+copies, verifies SHA-256 + size, switches the row and queues the old object.

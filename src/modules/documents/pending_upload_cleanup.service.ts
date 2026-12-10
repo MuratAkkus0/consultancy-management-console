@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, lt } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lt, ne, or } from "drizzle-orm";
 import { db } from "../../db/db.js";
 import { documentsTable } from "../../db/schema/documents.js";
 import { invoicesTable } from "../../db/schema/invoices.js";
@@ -6,7 +6,7 @@ import { s3DeletionQueuesTable } from "../../db/schema/s3_deletion_queues.js";
 import type { DbExecutor } from "../../db/types.js";
 import { config } from "../../config/config.js";
 import { logger } from "../../lib/logger.js";
-import { URL_TTL_SECONDS } from "../../lib/storage.js";
+import { storageHealth, URL_TTL_SECONDS } from "../../lib/storage.js";
 
 const log = logger.child({ module: "pending-upload-cleanup" });
 
@@ -15,28 +15,50 @@ const BATCH = 50;
 // The object may have been (partially) uploaded before the client gave up, so
 // its key is always queued. A key that is already queued is left alone: the
 // queue row is the single source of truth for that object's deletion.
-const enqueueKeys = async (keys: string[], tx: DbExecutor) => {
+const enqueueKeys = async (
+  keys: { key: string; bucket?: string | null }[],
+  tx: DbExecutor,
+) => {
   if (!keys.length) {
     return;
   }
   await tx
     .insert(s3DeletionQueuesTable)
-    .values(keys.map((objectKey) => ({ objectKey })))
+    .values(
+      keys.map(({ key, bucket }) =>
+        bucket ? { objectKey: key, bucket } : { objectKey: key },
+      ),
+    )
     .onConflictDoNothing({ target: s3DeletionQueuesTable.objectKey });
 };
 
 // One batch of abandoned document uploads: soft-delete the rows and queue
 // their keys in the same transaction, so the DB and S3 never disagree.
+//
+// Rows in the firm's bucket are left alone while that storage is not "ok": a
+// client that uploaded fine but could not confirm (503) would otherwise lose
+// its upload to this job. They are cleaned once storage is back (AKK-810 A4).
+const firmRowsBlocked = () => {
+  const firm = config.storage.firm;
+  if (!firm || storageHealth.state() === "ok") return undefined;
+  return or(isNull(documentsTable.bucket), ne(documentsTable.bucket, firm.bucket));
+};
+
 const cleanDocumentBatch = async (cutoff: Date) =>
   db.transaction(async (tx) => {
     const rows = await tx
-      .select({ id: documentsTable.id, key: documentsTable.documentKey })
+      .select({
+        id: documentsTable.id,
+        key: documentsTable.documentKey,
+        bucket: documentsTable.bucket,
+      })
       .from(documentsTable)
       .where(
         and(
           eq(documentsTable.status, "pending"),
           isNull(documentsTable.deletedAt),
           lt(documentsTable.createdAt, cutoff),
+          firmRowsBlocked(),
         ),
       )
       .orderBy(asc(documentsTable.createdAt))
@@ -53,10 +75,7 @@ const cleanDocumentBatch = async (cutoff: Date) =>
             rows.map((r) => r.id),
           ),
         );
-      await enqueueKeys(
-        rows.map((r) => r.key),
-        tx,
-      );
+      await enqueueKeys(rows, tx);
     }
     return rows.length;
   });
@@ -88,10 +107,7 @@ const cleanInvoiceBatch = async (cutoff: Date) =>
           rows.map((r) => r.id),
         ),
       );
-      await enqueueKeys(
-        rows.map((r) => r.key),
-        tx,
-      );
+      await enqueueKeys(rows, tx);
     }
     return rows.length;
   });

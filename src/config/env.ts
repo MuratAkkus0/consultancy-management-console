@@ -7,7 +7,19 @@ import { z } from "zod";
 const emptyAsUnset = <T extends z.ZodType>(schema: T) =>
   z.preprocess((value) => (value === "" ? undefined : value), schema);
 
-const EnvSchema = z.object({
+// Regions a firm-owned bucket may live in (AKK-810, GDPR: EU only).
+export const FIRM_S3_REGION_ALLOW_LIST = [
+  "eu-central-1",
+  "eu-central-2",
+  "eu-west-1",
+  "eu-west-2",
+  "eu-west-3",
+  "eu-north-1",
+  "eu-south-1",
+  "eu-south-2",
+] as const;
+
+const EnvObjectSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("production"),
 
   APP_PORT: z.coerce.number().int().positive().default(3001),
@@ -40,6 +52,48 @@ const EnvSchema = z.object({
   // SSE-S3; aws:kms uses the bucket's KMS key, or S3_SSE_KMS_KEY_ID when set.
   S3_SSE_ALGORITHM: z.enum(["AES256", "aws:kms"]).default("AES256"),
   S3_SSE_KMS_KEY_ID: emptyAsUnset(z.string().optional()),
+
+  // Firm-owned documents bucket (AKK-810). STORAGE_MODE=own (default) keeps
+  // every document in the installation's own bucket above. In "firm" mode new
+  // documents go to the firm's bucket, reached by STS AssumeRole into the
+  // firm's role with an ExternalId. The broker credentials are a dedicated IAM
+  // user that may only sts:AssumeRole into that one role; they are NOT the
+  // AWS_ACCESS_KEY_ID pair above (which keeps serving legacy rows, invoices
+  // and site content). All FIRM_* values are set together or not at all.
+  STORAGE_MODE: z.enum(["own", "firm"]).default("own"),
+  FIRM_S3_BUCKET: emptyAsUnset(
+    z
+      .string()
+      .regex(
+        /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/,
+        "must be a valid S3 bucket name",
+      )
+      .optional(),
+  ),
+  FIRM_S3_REGION: emptyAsUnset(
+    z.enum(FIRM_S3_REGION_ALLOW_LIST, {
+      error: `must be one of: ${FIRM_S3_REGION_ALLOW_LIST.join(", ")}`,
+    }).optional(),
+  ),
+  FIRM_S3_ROLE_ARN: emptyAsUnset(
+    z
+      .string()
+      .regex(
+        /^arn:aws:iam::\d{12}:role\/[\w+=,.@/-]+$/,
+        "must be an IAM role ARN",
+      )
+      .optional(),
+  ),
+  // At least 32 random characters, one per firm. Never logged or echoed.
+  FIRM_S3_EXTERNAL_ID: emptyAsUnset(
+    z
+      .string()
+      .min(32, "must be at least 32 characters")
+      .regex(/^[\w+=,.@:/-]+$/, "contains characters STS does not accept")
+      .optional(),
+  ),
+  FIRM_BROKER_ACCESS_KEY_ID: emptyAsUnset(z.string().optional()),
+  FIRM_BROKER_SECRET_ACCESS_KEY: emptyAsUnset(z.string().optional()),
 
   // SEED
   SEED_ADMIN_EMAIL: z.string().optional(),
@@ -123,6 +177,35 @@ const EnvSchema = z.object({
   VAPID_SUBJECT: z
     .union([z.literal(""), z.string().regex(/^(mailto:|https:\/\/)/)])
     .optional(),
+});
+
+const FIRM_KEYS = [
+  "FIRM_S3_BUCKET",
+  "FIRM_S3_ROLE_ARN",
+  "FIRM_S3_EXTERNAL_ID",
+  "FIRM_BROKER_ACCESS_KEY_ID",
+  "FIRM_BROKER_SECRET_ACCESS_KEY",
+] as const;
+
+// The firm settings only work as a complete set. A partial set is a
+// misconfiguration even in "own" mode, where a complete set keeps rows that
+// were migrated to the firm bucket readable.
+const EnvSchema = EnvObjectSchema.superRefine((value, ctx) => {
+  const set = FIRM_KEYS.filter((key) => value[key] !== undefined);
+  const needed = value.STORAGE_MODE === "firm" || set.length > 0;
+  if (!needed) return;
+  for (const key of FIRM_KEYS) {
+    if (value[key] === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: [key],
+        message:
+          value.STORAGE_MODE === "firm"
+            ? "is required when STORAGE_MODE=firm"
+            : "is required when any FIRM_* value is set",
+      });
+    }
+  }
 });
 
 // Validate

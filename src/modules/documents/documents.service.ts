@@ -153,11 +153,12 @@ const paginatedList = async (
   return { data, total };
 };
 
-// Strips the storage address (documentKey) and the internal integrity
+// Strips the storage address (documentKey, bucket) and the internal integrity
 // columns before a row leaves the service.
 const toResponse = <
   T extends {
     documentKey: string;
+    bucket?: string | null;
     storedEtag?: string | null;
     integrityFailedAt?: Date | null;
   },
@@ -166,6 +167,7 @@ const toResponse = <
 ) => {
   const {
     documentKey: _key,
+    bucket: _bucket,
     storedEtag: _etag,
     integrityFailedAt: _flag,
     ...rest
@@ -178,6 +180,26 @@ const FILE_EXT_BY_MIME = {
   "image/jpeg": "jpg",
   "image/png": "png",
 } as const;
+
+// A row's object must sit under its own student's prefix. The key is built by
+// this service, so a mismatch means corrupted data or tampering: refuse to
+// read or delete across owners (AKK-810, Aegis A4).
+const assertKeyBelongsToOwner = (document: {
+  id: string;
+  studentId: string;
+  documentKey: string;
+  bucket: string | null;
+}) => {
+  // Rows from before AKK-810 (no bucket) keep their old behaviour.
+  if (!document.bucket) return;
+  if (!document.documentKey.startsWith(`private/students/${document.studentId}/`)) {
+    log.error(
+      { documentId: document.id },
+      "document key does not match its owner; storage access refused",
+    );
+    throw createHttpError(500, "Internal server error");
+  }
+};
 
 // Step 2 of the upload flow, shared by every role. `scope` carries the role's
 // access rule; everything else is identical. We only believe the client after
@@ -196,7 +218,8 @@ const confirmUpload = async (scope: SQL | undefined) => {
     return toResponse(document);
   }
 
-  const head = await storage.headObject(document.documentKey);
+  assertKeyBelongsToOwner(document);
+  const head = await storage.headObject(document.documentKey, document.bucket);
   if (!head.exists) {
     throw createHttpError(409, "The file has not been uploaded yet.");
   }
@@ -209,7 +232,7 @@ const confirmUpload = async (scope: SQL | undefined) => {
       .update(documentsTable)
       .set({ deletedAt: new Date() })
       .where(and(scope, eq(documentsTable.status, "pending")));
-    await discardRejectedUpload(document.documentKey);
+    await discardRejectedUpload(document.documentKey, document.bucket);
 
     throw createHttpError(
       422,
@@ -253,7 +276,9 @@ const confirmUpload = async (scope: SQL | undefined) => {
 
 const downloadColumns = {
   id: true,
+  studentId: true,
   documentKey: true,
+  bucket: true,
   documentName: true,
   storedEtag: true,
   integrityFailedAt: true,
@@ -266,7 +291,9 @@ const signDownload = async (
   document:
     | {
         id: string;
+        studentId: string;
         documentKey: string;
+        bucket: string | null;
         documentName: string;
         storedEtag: string | null;
         integrityFailedAt: Date | null;
@@ -280,9 +307,11 @@ const signDownload = async (
     throw createHttpError(409, STORED_FILE_CHANGED_MESSAGE);
   }
 
+  assertKeyBelongsToOwner(document);
   const check = await checkConfirmedObject(
     document.documentKey,
     document.storedEtag,
+    document.bucket,
   );
   if (check === "missing") {
     throw createHttpError(404, "Document not found.");
@@ -307,6 +336,7 @@ const signDownload = async (
   const url = await storage.getDownloadUrl(
     document.documentKey,
     document.documentName,
+    document.bucket,
   );
   return { url };
 };
@@ -318,18 +348,27 @@ export const documentsService = {
   // overwriting someone else's object.
   createForStudent: async (studentId: string, data: CreateDocumentDTO) => {
     const { code } = await assertDocumentType(data.documentTypeId);
+    const bucket = storage.documentsBucket();
+    storage.assertAvailable(bucket);
 
     const documentKey = `private/students/${studentId}/documents/${code}-${randomUUID()}.${FILE_EXT_BY_MIME[data.mimeType]}`;
 
     const [document] = await db
       .insert(documentsTable)
-      .values({ ...data, studentId, uploadedById: studentId, documentKey })
+      .values({
+        ...data,
+        studentId,
+        uploadedById: studentId,
+        documentKey,
+        bucket,
+      })
       .returning();
 
     const upload = await storage.getUploadUrl(
       documentKey,
       data.mimeType,
       MAX_DOCUMENT_SIZE_BYTES,
+      bucket,
     );
 
     return { document: toResponse(document!), ...upload };
@@ -348,6 +387,8 @@ export const documentsService = {
 
     await assertStudentAssignedToConsultant(consultantId, studentId);
     const { code } = await assertDocumentType(documentData.documentTypeId);
+    const bucket = storage.documentsBucket();
+    storage.assertAvailable(bucket);
 
     const documentKey = `private/students/${studentId}/documents/${code}-${randomUUID()}.${FILE_EXT_BY_MIME[documentData.mimeType]}`;
 
@@ -358,6 +399,7 @@ export const documentsService = {
         studentId,
         uploadedById: consultantId,
         documentKey,
+        bucket,
       })
       .returning();
 
@@ -365,6 +407,7 @@ export const documentsService = {
       documentKey,
       documentData.mimeType,
       MAX_DOCUMENT_SIZE_BYTES,
+      bucket,
     );
 
     return { document: toResponse(document!), ...upload };
@@ -382,6 +425,8 @@ export const documentsService = {
 
     await assertStudentExists(studentId);
     const { code } = await assertDocumentType(documentData.documentTypeId);
+    const bucket = storage.documentsBucket();
+    storage.assertAvailable(bucket);
 
     const documentKey = `private/students/${studentId}/documents/${code}-${randomUUID()}.${FILE_EXT_BY_MIME[documentData.mimeType]}`;
 
@@ -392,6 +437,7 @@ export const documentsService = {
         studentId,
         uploadedById: adminId,
         documentKey,
+        bucket,
       })
       .returning();
 
@@ -399,6 +445,7 @@ export const documentsService = {
       documentKey,
       documentData.mimeType,
       MAX_DOCUMENT_SIZE_BYTES,
+      bucket,
     );
 
     return { document: toResponse(document!), ...upload };
@@ -642,8 +689,21 @@ export const documentsService = {
     }
 
     const objectKey = document.documentKey;
+    const { bucket } = document;
+    if (
+      Boolean(bucket) &&
+      !objectKey.startsWith(`private/students/${document.studentId}/`)
+    ) {
+      // The row is gone. Neither delete nor queue an object that is not under
+      // its owner's prefix; leave it for manual follow-up.
+      log.error(
+        { documentId: id },
+        "hard delete: document key does not match its owner; object left in place",
+      );
+      return toResponse(document);
+    }
     try {
-      await storage.deleteObject(objectKey);
+      await storage.deleteObject(objectKey, bucket);
     } catch (err) {
       log.warn(
         { documentId: id, objectKey, err },
@@ -652,7 +712,7 @@ export const documentsService = {
       try {
         await db
           .insert(s3DeletionQueuesTable)
-          .values({ objectKey })
+          .values({ objectKey, bucket })
           .onConflictDoNothing({ target: s3DeletionQueuesTable.objectKey });
       } catch (queueErr) {
         // The row is gone, so the object is unreachable; this only leaves an

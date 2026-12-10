@@ -40,6 +40,10 @@ const WORKER_STOP_TIMEOUT_MS = 10_000;
 
 const server = http.createServer(app);
 
+let stopStorageProbe:
+  | ((options?: { timeoutMs?: number }) => Promise<boolean>)
+  | undefined;
+
 const { shutdown, isShuttingDown } = createShutdown({
   log: logger,
   stopAccepting: () =>
@@ -59,6 +63,7 @@ const { shutdown, isShuttingDown } = createShutdown({
       stopS3DeletionWorker({ timeoutMs: WORKER_STOP_TIMEOUT_MS }),
       stopPendingUploadCleanup({ timeoutMs: WORKER_STOP_TIMEOUT_MS }),
       stopErasureLedgerPrune({ timeoutMs: WORKER_STOP_TIMEOUT_MS }),
+      stopStorageProbe?.({ timeoutMs: WORKER_STOP_TIMEOUT_MS }) ?? true,
     ]),
   closeSocket,
   closeRedis: closeRedisClients,
@@ -93,6 +98,17 @@ const start = async () => {
     logger.info({ host: HOST, port: PORT }, "server listening");
     if (isShuttingDown()) {
       return;
+    }
+
+    // Boot self-check plus re-probe of the firm bucket. A failure sets the
+    // storage state; it never stops the app (AKK-810).
+    // Loaded lazily: the probe pulls in the S3/STS clients, which an
+    // installation without a firm bucket never needs.
+    if (env.FIRM_S3_BUCKET && !config.isTest) {
+      void import("./lib/storage-probe.js").then((probe) => {
+        stopStorageProbe = probe.stopStorageProbe;
+        probe.startStorageProbe();
+      });
     }
 
     if (config.s3DeletionWorker.enabled) {

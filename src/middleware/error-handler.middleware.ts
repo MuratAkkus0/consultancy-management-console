@@ -34,8 +34,12 @@ export const errorHandler = (
     // message next to its field; `issues` stays for existing clients.
     const issues: unknown = err.issues;
     const errors: unknown = err.errors;
+    // A machine-readable code, only where a service set one (e.g.
+    // STORAGE_UNAVAILABLE on a 503).
+    const code: unknown = (err as { code?: unknown }).code;
     return res.status(status).json({
       error: err.message,
+      ...(typeof code === "string" ? { code } : {}),
       ...(Array.isArray(errors) ? { message: err.message, errors } : {}),
       ...(issues ? { issues } : {}),
     });

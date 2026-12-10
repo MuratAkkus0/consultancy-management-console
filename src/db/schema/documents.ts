@@ -53,6 +53,12 @@ export const documentsTable = pgTable(
     documentName: varchar("document_name", { length: 255 }).notNull(),
     // S3 object key. Server-generated, never client-supplied
     documentKey: text("document_key").notNull().unique(),
+    // Bucket holding the object. Null = the installation's own bucket (every
+    // row from before AKK-810); set at create time when the firm bucket is
+    // active. Reads and deletes use this, never the current setting, so a
+    // migration or a later bucket change leaves no orphans. Never client
+    // supplied; internal, not in API responses.
+    bucket: text("bucket"),
     mimeType: text("mime_type").notNull(),
     sizeBytes: integer("size_bytes").notNull(),
     // ETag of the object confirm verified. A download re-checks it, because a
