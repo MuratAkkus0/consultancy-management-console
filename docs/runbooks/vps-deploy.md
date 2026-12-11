@@ -404,6 +404,51 @@ bucket. The backup IAM user also needs `s3:PutObject` (new objects, SSE-S3)
 and `s3:GetObject` on `ledger/*`, and the bucket a 30-day `ledger/` rule:
 templates in `deploy/aws/`.
 
+## Retention and automatic purge (AKK-813)
+
+Closed cases are purged automatically. A consultant (or admin) closes a case
+(`POST /students/:id/close-case`); the clock then runs per installation:
+
+| What | When (default) | Setting |
+|---|---|---|
+| Documents: rows deleted, S3 keys (with the row's bucket) go to `s3_deletion_queues` | 90 days after close | `documents_after_case_closed_days` (30-730) |
+| Account data: account, profile (free text, passport number), messages and conversations, applications incl. notes, appointments, assignments, enrolments, document requests, payment notes | 180 days after close | `account_data_after_case_closed_days` (30-3650) |
+| Kept: payments (note removed) and invoices, linked only to the anonymised user id | statutory period (tax adviser) | not purged |
+| Inactivity rule: consultant gets a notice after N months without activity, auto-close after 30 days without an answer | 24 months | `inactivity_months` (6-120) |
+
+- **Never purged:** a student without `case_closed_at`; a student under a
+  legal hold (`PUT /students/:id/retention-hold`, hold wins). Reopening
+  (`reopen-case`) cancels the purge until the documents were purged (then 409).
+- **Job:** daily in the API process (`RETENTION_JOB_ENABLED`), batch-limited
+  (200 per kind and run), idempotent. A student is re-checked under a row lock,
+  so a reopen or a new hold cancels a purge that is about to run.
+- **First run is a dry-run:** the first 7 days on an installation only report
+  (counts, no ids, in `GET /admin/retention/status`). Nothing is purged until
+  then. `GET /admin/retention/upcoming` lists who is purged in the next 14 days.
+- **Manual / dry-run:** `node dist/jobs/retention-purge.js --dry-run` counts
+  and changes nothing (not even the report). Without the flag it runs for real.
+  Logs hold counts only.
+- **Switching a period off** (`PUT /admin/retention/settings`, value `null`)
+  needs `confirmDisable=true` and is written to `retention_events` and the log.
+  Audit rows (`retention_events`, `passport_number_reveals`) are kept 12 months.
+- **Storage `revoked`:** the purge still finishes; S3 deletions wait in the
+  queue (`blocked_reason`, not a dead letter) until storage is back.
+- **Ledger and restore:** every purge writes a ledger line first (`anonymize`
+  for account data, `purge_documents` for documents only), so the replay at the
+  next start re-applies it after a restore (see *Erasure ledger*).
+- **Rollback caveat:** an older backend build does not know the
+  `purge_documents` ledger action and treats such a line as corrupt, so its
+  replay refuses to start (exit 3). After the first retention purge, roll back
+  only to a build that includes AKK-813, or first remove the `purge_documents`
+  lines from the ledger (the purged documents then stay in the deletion queue
+  and the next backup restore must replay them by hand).
+- **Residual copies:** DB backups 14 days, ledger 30 days, noncurrent S3
+  versions up to 27 days. A purged person can survive in backups for ~30 days.
+- **Inactivity limit:** activity is read from sessions, sent messages, uploads,
+  appointments, payments and "keep open". A student who always signs out leaves
+  no session row; the consultant notice and the 14-day advance notice are the
+  safety net.
+
 ## Erasure ledger (AKK-542)
 
 Account erasures (`anonymizeUser`: admin/consultant delete of a student or
@@ -416,7 +461,8 @@ recorded.
   from the backend unit (a value in `shared/.env` wins). Mode 600, directory
   700, both created by the replay job or the server at start. One line per
   erasure, exactly
-  `{"v":1,"ts":"<UTC ISO>","userId":"<uuid>","role":"student|consultant|admin","action":"anonymize"}`:
+  `{"v":1,"ts":"<UTC ISO>","userId":"<uuid>","role":"student|consultant|admin","action":"anonymize|purge_documents"}`
+  (`purge_documents` = retention purge of the documents only, AKK-813):
   no name, no e-mail, no free text.
 - **Write:** inside the erasure transaction, before commit, with fsync. If the
   line cannot be written (missing directory, read-only file, full disk), the

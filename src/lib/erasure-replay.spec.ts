@@ -11,6 +11,10 @@ const helpers = vi.hoisted(() => ({
     (_tx: unknown, _id: string, _role: string): Promise<unknown> =>
       Promise.resolve({ user: {}, queuedKeys: 0 }),
   ),
+  purgeStudentDocumentsInTx: vi.fn(
+    (_tx: unknown, _id: string): Promise<unknown> =>
+      Promise.resolve({ queuedKeys: 0 }),
+  ),
 }));
 vi.mock("./service-helpers.js", () => helpers);
 
@@ -46,6 +50,50 @@ beforeEach(() => {
   fakeDb.reset();
   helpers.anonymizeUserInTx.mockReset();
   helpers.anonymizeUserInTx.mockResolvedValue({ user: {}, queuedKeys: 0 });
+  helpers.purgeStudentDocumentsInTx.mockReset();
+  helpers.purgeStudentDocumentsInTx.mockResolvedValue({ queuedKeys: 0 });
+});
+
+describe("replayErasures: document purges (AKK-813)", () => {
+  const purge = (userId: string): ErasureEntry => ({
+    ...entry(userId),
+    action: "purge_documents",
+  });
+
+  it("re-applies a document-only purge without erasing the account", async () => {
+    usersById({ [A]: { role: "student", status: "active" } });
+    helpers.purgeStudentDocumentsInTx.mockResolvedValue({ queuedKeys: 2 });
+
+    const result = await replayErasures([purge(A)], { apply: true });
+
+    expect(result).toMatchObject({
+      documentPurgesApplied: 1,
+      applied: 0,
+      s3KeysQueued: 2,
+    });
+    expect(helpers.anonymizeUserInTx).not.toHaveBeenCalled();
+    expect(helpers.purgeStudentDocumentsInTx.mock.calls[0]![1]).toBe(A);
+  });
+
+  it("a dry run only counts it", async () => {
+    usersById({ [A]: { role: "student", status: "active" } });
+    const result = await replayErasures([purge(A)], { apply: false });
+    expect(result).toMatchObject({ documentPurgesPending: 1, pending: 0 });
+    expect(helpers.purgeStudentDocumentsInTx).not.toHaveBeenCalled();
+  });
+
+  it("a full erasure for the same user wins over a document purge", async () => {
+    usersById({ [A]: { role: "student", status: "active" } });
+    const result = await replayErasures([purge(A), entry(A)], { apply: true });
+    expect(result).toMatchObject({ applied: 1, documentPurgesApplied: 0 });
+    expect(helpers.purgeStudentDocumentsInTx).not.toHaveBeenCalled();
+  });
+
+  it("an erased or unknown user is skipped", async () => {
+    usersById({ [A]: { role: "student", status: "deleted" } });
+    const result = await replayErasures([purge(A), purge(D)], { apply: true });
+    expect(result).toMatchObject({ alreadyErased: 1, notFound: 1 });
+  });
 });
 
 describe("replayErasures", () => {
@@ -71,6 +119,8 @@ describe("replayErasures", () => {
       pending: 0,
       alreadyErased: 1,
       notFound: 1,
+      documentPurgesApplied: 0,
+      documentPurgesPending: 0,
       s3KeysQueued: 4,
     });
     expect(
@@ -182,6 +232,8 @@ describe("runErasureReplay", () => {
     pending: 0,
     alreadyErased: 0,
     notFound: 0,
+    documentPurgesApplied: 0,
+    documentPurgesPending: 0,
     s3KeysQueued: 2,
   };
 

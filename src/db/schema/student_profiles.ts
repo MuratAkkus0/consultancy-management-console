@@ -8,6 +8,7 @@ import {
   pgEnum,
   pgTable,
   text,
+  timestamp,
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
@@ -105,6 +106,26 @@ export const studentProfilesTable = pgTable("student_profiles", {
   linkedin: text("linkedin"),
   github: text("github"),
   portfolio: text("portfolio"),
+  // --- Retention (AKK-813) ---
+  // Set when a consultant/admin closes the case (or the inactivity rule does,
+  // then caseClosedBy is null). The purge clock starts here; without it a
+  // student is never purged.
+  caseClosedAt: timestamp("case_closed_at", { withTimezone: true }),
+  caseClosedBy: uuid("case_closed_by").references(() => users.id, {
+    onDelete: "set null",
+  }),
+  // A legal hold: no purge before this time, whatever the settings say.
+  retentionHoldUntil: timestamp("retention_hold_until", {
+    withTimezone: true,
+  }),
+  // Documents were purged; the case can no longer be reopened.
+  documentsPurgedAt: timestamp("documents_purged_at", { withTimezone: true }),
+  // Inactivity rule: the consultant was told this student has been silent.
+  inactivityNotifiedAt: timestamp("inactivity_notified_at", {
+    withTimezone: true,
+  }),
+  // The consultant said "keep this case open"; counts as activity.
+  keptOpenAt: timestamp("kept_open_at", { withTimezone: true }),
   ...timestamps,
 });
 

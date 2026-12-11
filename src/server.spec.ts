@@ -45,6 +45,7 @@ const loadServer = async ({
     config: {
       s3DeletionWorker: { enabled: true, intervalMs: 60_000 },
       pendingUploadCleanup: { enabled: true, intervalMs: 900_000 },
+      retention: { enabled: true, intervalMs: 86_400_000 },
     },
   }));
 
@@ -100,6 +101,12 @@ const loadServer = async ({
   };
   vi.doMock("./lib/erasure-ledger.scheduler.js", () => ledgerPrune);
 
+  const retention = {
+    startRetentionWorker: vi.fn(),
+    stopRetentionWorker: vi.fn(() => Promise.resolve(true)),
+  };
+  vi.doMock("./modules/retention/retention.scheduler.js", () => retention);
+
   const handlers = new Map<string, Signal>();
   const onSpy = vi.spyOn(process, "on").mockImplementation(((
     event: string,
@@ -129,6 +136,7 @@ const loadServer = async ({
     cleanup,
     ledger,
     ledgerPrune,
+    retention,
     httpServer,
     signal: (name: NodeJS.Signals) => handlers.get(name)!(name),
     listening: () => onListening?.(),
@@ -153,6 +161,7 @@ describe("server", () => {
       "./modules/documents/pending_upload_cleanup.scheduler.js",
       "./lib/erasure-ledger.js",
       "./lib/erasure-ledger.scheduler.js",
+      "./modules/retention/retention.scheduler.js",
     ]) {
       vi.doUnmock(path);
     }
@@ -170,6 +179,9 @@ describe("server", () => {
     expect(ctx.cleanup.startPendingUploadCleanup).toHaveBeenCalledWith({
       intervalMs: 900_000,
     });
+    expect(ctx.retention.startRetentionWorker).toHaveBeenCalledWith({
+      intervalMs: 86_400_000,
+    });
 
     ctx.signal("SIGTERM");
     await flush();
@@ -186,6 +198,9 @@ describe("server", () => {
       "exit:0",
     ]);
     expect(ctx.s3.stopS3DeletionWorker).toHaveBeenCalledWith({
+      timeoutMs: 10_000,
+    });
+    expect(ctx.retention.stopRetentionWorker).toHaveBeenCalledWith({
       timeoutMs: 10_000,
     });
   });

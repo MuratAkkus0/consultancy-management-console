@@ -1,4 +1,4 @@
-import { and, eq, isNull, ne } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, ne } from "drizzle-orm";
 import {
   consultantAssignmentsTable,
   db,
@@ -14,8 +14,165 @@ import {
   withPublicPassport,
 } from "../../lib/passport-number.js";
 import type { UserRole } from "../../db/types.js";
+import { logger } from "../../lib/logger.js";
+
+const caseColumns = {
+  studentId: studentProfilesTable.userId,
+  caseClosedAt: studentProfilesTable.caseClosedAt,
+  caseClosedBy: studentProfilesTable.caseClosedBy,
+  retentionHoldUntil: studentProfilesTable.retentionHoldUntil,
+  documentsPurgedAt: studentProfilesTable.documentsPurgedAt,
+};
+
+// Admin: any live student. Consultant: only an actively assigned one.
+// Anything else is a 404 that does not reveal whether the student exists.
+const assertCanManageCase = async (
+  actor: { id: string; role: UserRole },
+  studentId: string,
+) => {
+  if (actor.role === "consultant") {
+    const [assignment] = await db
+      .select({ id: consultantAssignmentsTable.id })
+      .from(consultantAssignmentsTable)
+      .where(
+        and(
+          eq(consultantAssignmentsTable.consultantId, actor.id),
+          eq(consultantAssignmentsTable.studentId, studentId),
+          isNull(consultantAssignmentsTable.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (!assignment) throw createHttpError(404, "Student not found.");
+  } else if (actor.role !== "admin") {
+    throw createHttpError(404, "Student not found.");
+  }
+
+  const [profile] = await db
+    .select(caseColumns)
+    .from(studentProfilesTable)
+    .innerJoin(users, eq(users.id, studentProfilesTable.userId))
+    .where(
+      and(
+        eq(studentProfilesTable.userId, studentId),
+        eq(users.role, "student"),
+        ne(users.status, "deleted"),
+      ),
+    )
+    .limit(1);
+  if (!profile) throw createHttpError(404, "Student not found.");
+  return profile;
+};
 
 export const studentsService = {
+  // Case closing (AKK-813). Closing starts the retention clock; reopening is
+  // possible until the documents were purged. Both are idempotent.
+  closeCase: async (
+    actor: { id: string; role: UserRole },
+    studentId: string,
+  ) => {
+    const profile = await assertCanManageCase(actor, studentId);
+    if (profile.caseClosedAt) return profile;
+    const [updated] = await db
+      .update(studentProfilesTable)
+      .set({
+        caseClosedAt: new Date(),
+        caseClosedBy: actor.id,
+        inactivityNotifiedAt: null,
+      })
+      .where(
+        and(
+          eq(studentProfilesTable.userId, studentId),
+          isNull(studentProfilesTable.caseClosedAt),
+        ),
+      )
+      .returning(caseColumns);
+    return updated ?? (await assertCanManageCase(actor, studentId));
+  },
+
+  reopenCase: async (
+    actor: { id: string; role: UserRole },
+    studentId: string,
+  ) => {
+    const profile = await assertCanManageCase(actor, studentId);
+    if (!profile.caseClosedAt) return profile;
+    if (profile.documentsPurgedAt) {
+      throw createHttpError(
+        409,
+        "The documents were already purged; the case cannot be reopened.",
+      );
+    }
+    // Under the purge's row lock: a purge that started first wins (the
+    // WHERE then finds the documents purged), otherwise this cancels it.
+    const [updated] = await db
+      .update(studentProfilesTable)
+      .set({
+        caseClosedAt: null,
+        caseClosedBy: null,
+        inactivityNotifiedAt: null,
+        // A reopened case is activity; the inactivity rule must not
+        // close it again straight away.
+        keptOpenAt: new Date(),
+      })
+      .where(
+        and(
+          eq(studentProfilesTable.userId, studentId),
+          isNotNull(studentProfilesTable.caseClosedAt),
+          isNull(studentProfilesTable.documentsPurgedAt),
+        ),
+      )
+      .returning(caseColumns);
+    if (!updated) {
+      throw createHttpError(
+        409,
+        "The documents were already purged; the case cannot be reopened.",
+      );
+    }
+    return updated;
+  },
+
+  // "Keep this case open" in answer to the inactivity notice.
+  keepCaseOpen: async (
+    actor: { id: string; role: UserRole },
+    studentId: string,
+  ) => {
+    await assertCanManageCase(actor, studentId);
+    const [updated] = await db
+      .update(studentProfilesTable)
+      .set({ keptOpenAt: new Date(), inactivityNotifiedAt: null })
+      .where(
+        and(
+          eq(studentProfilesTable.userId, studentId),
+          isNull(studentProfilesTable.caseClosedAt),
+        ),
+      )
+      .returning(caseColumns);
+    return updated ?? (await assertCanManageCase(actor, studentId));
+  },
+
+  // Legal hold (admin only): no purge before this time. null lifts it.
+  setRetentionHold: async (
+    actor: { id: string; role: UserRole },
+    studentId: string,
+    until: Date | null,
+  ) => {
+    await assertCanManageCase(actor, studentId);
+    const [updated] = await db
+      .update(studentProfilesTable)
+      .set({ retentionHoldUntil: until })
+      .where(eq(studentProfilesTable.userId, studentId))
+      .returning(caseColumns);
+    logger.warn(
+      {
+        audit: "retention_hold_set",
+        actorId: actor.id,
+        studentId,
+        lifted: until === null,
+      },
+      "retention hold changed",
+    );
+    return updated!;
+  },
+
   list: async (page: number, limit: number) => {
     const offset = (page - 1) * limit;
 

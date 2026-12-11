@@ -4,15 +4,22 @@ import { s3DeletionQueuesTable } from "../db/schema/s3_deletion_queues.js";
 import { db } from "../db/db.js";
 import {
   accounts,
+  applicationsTable,
+  appointmentsTable,
+  consultantAssignmentsTable,
   consultantProfilesTable,
+  conversationsTable,
   documentsTable,
+  paymentsTable,
   pushSubscriptionsTable,
   sessions,
+  studentCoursesTable,
   studentProfilesTable,
+  studentRequiredDocumentsTable,
   userConsentsTable,
   users,
 } from "../db/index.js";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, isNull, ne, or } from "drizzle-orm";
 import { appendErasure } from "./erasure-ledger.js";
 import { storageHealth } from "./storage.js";
 
@@ -46,6 +53,74 @@ export const isUniqueViolation = (err: unknown): boolean =>
 export const isForeignKeyViolation = (err: unknown): boolean =>
   hasPgErrorCode(err, "23503");
 
+// Removes a student's documents (rows now, S3 objects through the deletion
+// queue with the row's own bucket) and marks the profile, so the case can no
+// longer be reopened. Shared by the retention purge and the ledger replay.
+export const purgeStudentDocumentsInTx = async (
+  tx: DbExecutor,
+  userId: string,
+) => {
+  const documents = await tx
+    .delete(documentsTable)
+    .where(eq(documentsTable.studentId, userId))
+    .returning({
+      documentKey: documentsTable.documentKey,
+      bucket: documentsTable.bucket,
+    });
+  const keys = documents.map((doc) => ({
+    key: doc.documentKey,
+    bucket: doc.bucket,
+  }));
+  await addS3DocumentsToDeletionQueue(keys, tx);
+  await tx
+    .update(studentProfilesTable)
+    .set({ documentsPurgedAt: new Date() })
+    .where(
+      and(
+        eq(studentProfilesTable.userId, userId),
+        isNull(studentProfilesTable.documentsPurgedAt),
+      ),
+    );
+  return { queuedKeys: keys.length };
+};
+
+// Everything a student's erasure removes beyond the account and the
+// documents (AKK-813, AKK-802 G1-G3): conversations with all their messages,
+// applications including the consultant's notes, appointments, assignment
+// notes, course enrolments and the per-student document requests. Payments
+// are kept for the statutory period: they stay linked to the (anonymised)
+// user row, which is the pseudonymous id, with the free-text note removed.
+// The profile row (free text, passport number, CV) is deleted by the caller.
+const eraseStudentRecordsInTx = async (tx: DbExecutor, userId: string) => {
+  await tx
+    .delete(conversationsTable)
+    .where(
+      or(
+        eq(conversationsTable.userAId, userId),
+        eq(conversationsTable.userBId, userId),
+      ),
+    );
+  await tx
+    .delete(applicationsTable)
+    .where(eq(applicationsTable.studentId, userId));
+  await tx
+    .delete(appointmentsTable)
+    .where(eq(appointmentsTable.studentId, userId));
+  await tx
+    .delete(consultantAssignmentsTable)
+    .where(eq(consultantAssignmentsTable.studentId, userId));
+  await tx
+    .delete(studentCoursesTable)
+    .where(eq(studentCoursesTable.studentId, userId));
+  await tx
+    .delete(studentRequiredDocumentsTable)
+    .where(eq(studentRequiredDocumentsTable.studentId, userId));
+  await tx
+    .update(paymentsTable)
+    .set({ note: null })
+    .where(eq(paymentsTable.studentId, userId));
+};
+
 // The erasure itself, inside a caller's transaction. Returns undefined when
 // there is no such user with that role (or it is already erased), otherwise
 // the scrubbed row and the S3 keys queued for deletion. Shared by
@@ -66,6 +141,9 @@ export const anonymizeUserInTx = async (
       phone: null,
       image: null,
       birthDate: null,
+      birthPlace: null,
+      gender: null,
+      timezone: null,
       status: "deleted",
     })
     .where(
@@ -107,6 +185,7 @@ export const anonymizeUserInTx = async (
   await addS3DocumentsToDeletionQueue(keys, tx);
 
   if (userRole === "student") {
+    await eraseStudentRecordsInTx(tx, userId);
     await tx
       .delete(studentProfilesTable)
       .where(eq(studentProfilesTable.userId, userId));
@@ -229,16 +308,14 @@ export const addS3DocumentsToDeletionQueue = async (
     return;
   }
 
-  await executor
-    .insert(s3DeletionQueuesTable)
-    .values(
-      objectKeys.map((entry) => {
-        if (typeof entry === "string") return { objectKey: entry };
-        return entry.bucket
-          ? { objectKey: entry.key, bucket: entry.bucket }
-          : { objectKey: entry.key };
-      }),
-    );
+  await executor.insert(s3DeletionQueuesTable).values(
+    objectKeys.map((entry) => {
+      if (typeof entry === "string") return { objectKey: entry };
+      return entry.bucket
+        ? { objectKey: entry.key, bucket: entry.bucket }
+        : { objectKey: entry.key };
+    }),
+  );
 };
 
 // INSERT-precondition guard for admin paths that target a student by id: the

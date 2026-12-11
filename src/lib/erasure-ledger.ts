@@ -4,7 +4,10 @@
 // dist/jobs/erasure-replay.js re-applies them before the backend starts.
 //
 // One line per erasure, exactly these keys, nothing else:
-//   {"v":1,"ts":"<UTC ISO>","userId":"<uuid>","role":"student|consultant|admin","action":"anonymize"}
+//   {"v":1,"ts":"<UTC ISO>","userId":"<uuid>","role":"student|consultant|admin","action":"anonymize|purge_documents"}
+// "anonymize" is a full account erasure (manual or the retention purge);
+// "purge_documents" (AKK-813) is the retention purge of a student's documents
+// only, the account stays.
 // An erasure made while the firm's storage is revoked (AKK-820) carries one
 // extra key, "storage":"deletion_pending": the database rows are gone but the
 // document bytes are still queued in s3_deletion_queues. The replay ignores it.
@@ -36,12 +39,15 @@ const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 
+export const LEDGER_ACTIONS = ["anonymize", "purge_documents"] as const;
+export type LedgerAction = (typeof LEDGER_ACTIONS)[number];
+
 export interface ErasureEntry {
   v: typeof LEDGER_VERSION;
   ts: string;
   userId: string;
   role: UserRole;
-  action: "anonymize";
+  action: LedgerAction;
   // Set only when document bytes could not be deleted yet (storage revoked).
   storage?: "deletion_pending";
 }
@@ -110,7 +116,8 @@ const isEntry = (value: unknown): value is ErasureEntry => {
     UUID_RE.test(e.userId) &&
     typeof e.role === "string" &&
     (ROLES as readonly string[]).includes(e.role) &&
-    e.action === "anonymize"
+    typeof e.action === "string" &&
+    (LEDGER_ACTIONS as readonly string[]).includes(e.action)
   );
 };
 
@@ -207,8 +214,14 @@ export const appendErasure = (
   {
     userId,
     role,
+    action = "anonymize",
     storageDeletionPending = false,
-  }: { userId: string; role: UserRole; storageDeletionPending?: boolean },
+  }: {
+    userId: string;
+    role: UserRole;
+    action?: LedgerAction;
+    storageDeletionPending?: boolean;
+  },
   {
     path = resolveLedgerPath(),
     now = new Date(),
@@ -222,7 +235,7 @@ export const appendErasure = (
     ts: now.toISOString(),
     userId,
     role,
-    action: "anonymize",
+    action,
     ...(storageDeletionPending ? { storage: "deletion_pending" as const } : {}),
   };
   if (!isEntry(entry)) {

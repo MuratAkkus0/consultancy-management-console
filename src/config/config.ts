@@ -66,6 +66,16 @@ export const config = {
     marginSeconds: env.PENDING_UPLOAD_CLEANUP_MARGIN_SECONDS,
   },
 
+  retention: {
+    enabled: env.RETENTION_JOB_ENABLED && env.NODE_ENV !== "test",
+    intervalMs: 24 * 60 * 60_000,
+    defaults: {
+      documentsDays: env.RETENTION_DOCUMENTS_DAYS,
+      accountDataDays: env.RETENTION_ACCOUNT_DATA_DAYS,
+      inactivityMonths: env.RETENTION_INACTIVITY_MONTHS,
+    },
+  },
+
   db: {
     url: env.DATABASE_URL,
     sslCa: env.DATABASE_SSL_CA,

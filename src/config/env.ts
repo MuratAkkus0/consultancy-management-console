@@ -151,6 +151,32 @@ const EnvObjectSchema = z.object({
       .optional(),
   ),
 
+  // Retention defaults (AKK-813), used when an installation has no
+  // retention_settings row yet. The admin changes them in the app afterwards.
+  RETENTION_DOCUMENTS_DAYS: z.coerce
+    .number()
+    .int()
+    .min(30)
+    .max(730)
+    .default(90),
+  RETENTION_ACCOUNT_DATA_DAYS: z.coerce
+    .number()
+    .int()
+    .min(30)
+    .max(3650)
+    .default(180),
+  RETENTION_INACTIVITY_MONTHS: z.coerce
+    .number()
+    .int()
+    .min(6)
+    .max(120)
+    .default(24),
+  // Daily purge job (AKK-813). Off in tests regardless of this flag.
+  RETENTION_JOB_ENABLED: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((value) => value === "true"),
+
   // Passport-number encryption at rest (AKK-809). AES-256-GCM key, 32 random
   // bytes as base64 (openssl rand -base64 32). Required in production: the
   // server refuses to start without it. Never commit it, never log it.
