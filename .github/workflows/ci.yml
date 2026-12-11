@@ -21,6 +21,8 @@ permissions:
 # refuses fork PRs whatever the workflow file says.
 jobs:
   build:
+    # A hung test must fail the job, not run for hours (AKK-871).
+    timeout-minutes: 15
     runs-on: ${{ fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && '"ubuntu-latest"' || vars.CI_RUNNER || '"ubuntu-latest"') }}
 
     strategy:

@@ -6,6 +6,10 @@ config();
 export default defineConfig({
   test: {
     environment: "node",
+    // A stuck test fails fast with a name instead of hanging the CI job (AKK-871).
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
+    teardownTimeout: 10_000,
     // Route specs fire hundreds of requests at one app instance; the default
     // API limit (100/min per IP) would answer them with 429.
     env: {

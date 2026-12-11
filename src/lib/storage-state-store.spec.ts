@@ -1,6 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createStorageHealth, REVOKED_ALERT_AFTER_MS } from "./storage-state.js";
 import { createFileRevokedSinceStore } from "./storage-state-store.js";
@@ -44,7 +44,12 @@ describe("file store for revokedSince", () => {
   });
 
   it("an unwritable path never throws", () => {
-    const store = createFileRevokedSinceStore("/proc/nope/state.json");
+    // A directory path that sits under a regular file fails with ENOTDIR on
+    // every OS and for every user (root included), unlike a /proc path.
+    const blocker = tmp();
+    mkdirSync(dirname(blocker), { recursive: true });
+    writeFileSync(blocker, "x");
+    const store = createFileRevokedSinceStore(join(blocker, "nested", "state.json"));
     expect(() => store.save(1)).not.toThrow();
   });
 });
