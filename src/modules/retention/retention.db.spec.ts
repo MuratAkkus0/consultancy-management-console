@@ -486,7 +486,11 @@ describe.skipIf(!TEST_DATABASE_URL)("retention purge (Postgres)", () => {
     await db.update(schema.users).set(original).where(eq(schema.users.id, s));
     const entries = await ledger.readLedger(ledgerPath);
     await replay.replayErasures(entries, { apply: true });
-    expect(await row()).toEqual(erased);
+    // updated_at moves with every write; everything else must match.
+    expect({ ...(await row()), updatedAt: null }).toEqual({
+      ...erased,
+      updatedAt: null,
+    });
   });
 
   it("an auto-closed case with later student activity is not purged and leaves the upcoming list; a manual close is unchanged", async () => {

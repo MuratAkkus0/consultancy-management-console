@@ -53,7 +53,7 @@ const RE = {
   firstRun: /^update "retention_settings" set "first_run_at"/,
   settingsUpdate: /^update "retention_settings" set .*"updated_by"/,
   count: /^select count\(\*\)/,
-  pick: /^select "student_profiles"\."user_id" from .* order by/,
+  pick: /^select "student_profiles"\."user_id" from [\s\S]* order by/,
   lock: /for update/,
   inactivity:
     /^select "student_profiles"\."user_id", "student_profiles"\."inactivity_notified_at"/,
