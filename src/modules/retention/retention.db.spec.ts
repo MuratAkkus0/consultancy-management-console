@@ -65,6 +65,10 @@ describe.skipIf(!TEST_DATABASE_URL)("retention purge (Postgres)", () => {
       lastName: `Student${n}`,
       email: `synthetic-${n}-${id}@example.test`,
       phone: "+490000000",
+      birthDate: new Date("2000-01-01"),
+      birthPlace: "Synthetic City",
+      gender: "female",
+      timezone: "Europe/Istanbul",
       role: "student",
     });
     await db.insert(schema.studentProfilesTable).values({
@@ -450,6 +454,88 @@ describe.skipIf(!TEST_DATABASE_URL)("retention purge (Postgres)", () => {
     expect(events[1]!.payload).toMatchObject({
       disabled: ["documentsAfterCaseClosedDays"],
     });
+  });
+
+  it("erasure leaves no personal column of the users row; replay gives the same", async () => {
+    await settle();
+    const s = await createStudent(1);
+    await closeAt(s, 200);
+    const row = async () =>
+      (await db.select().from(schema.users).where(eq(schema.users.id, s)))[0]!;
+    const original = await row();
+    await svc.runRetentionPurge({ now: NOW });
+    const erased = await row();
+    expect(erased).toMatchObject({
+      name: "Deleted User",
+      firstName: "Deleted",
+      lastName: "User",
+      email: `deleted+${s}@deleted.invalid`,
+      phone: null,
+      image: null,
+      birthDate: null,
+      birthPlace: null,
+      gender: null,
+      timezone: null,
+      status: "deleted",
+    });
+    for (const k of ["birthPlace", "gender", "timezone", "phone"] as const) {
+      expect(erased[k]).not.toBe(original[k]);
+    }
+
+    // Restore the original row, replay the ledger: same result.
+    await db.update(schema.users).set(original).where(eq(schema.users.id, s));
+    const entries = await ledger.readLedger(ledgerPath);
+    await replay.replayErasures(entries, { apply: true });
+    expect(await row()).toEqual(erased);
+  });
+
+  it("an auto-closed case with later student activity is not purged and leaves the upcoming list; a manual close is unchanged", async () => {
+    await settle();
+    const auto = await createStudent(1);
+    const autoQuiet = await createStudent(2);
+    const manual = await createStudent(3);
+    for (const id of [auto, autoQuiet, manual]) {
+      await db.execute(
+        sql`update users set created_at = '2020-01-01' where id = ${id}`,
+      );
+    }
+    // No old activity for anyone; only `auto` and `manual` act after the close.
+    await db.delete(schema.documentsTable);
+    await db.delete(schema.paymentsTable);
+    await db.delete(schema.appointmentsTable);
+    await db.delete(schema.messagesTable);
+    await closeAt(auto, 200);
+    await closeAt(autoQuiet, 200);
+    await closeAt(manual, 200);
+    await db
+      .update(schema.studentProfilesTable)
+      .set({ caseClosedBy: null })
+      .where(inArray(schema.studentProfilesTable.userId, [auto, autoQuiet]));
+    const conv = (await db.select().from(schema.conversationsTable))[0]!;
+    for (const id of [auto, manual]) {
+      await db.insert(schema.messagesTable).values({
+        conversationId: conv.id,
+        senderId: id,
+        body: "hello again",
+        createdAt: daysAgo(5),
+      });
+    }
+
+    const upcoming = await svc.listUpcoming(NOW);
+    expect(upcoming.map((u) => u.studentId).sort()).toEqual(
+      [autoQuiet, manual].sort(),
+    );
+
+    const result = await svc.runRetentionPurge({ now: NOW });
+    expect(result.accounts.purged).toBe(2);
+    expect(await userStatus(auto)).toBe("active");
+    expect(await userStatus(autoQuiet)).toBe("deleted");
+    expect(await userStatus(manual)).toBe("deleted");
+    const [p] = await db
+      .select()
+      .from(schema.studentProfilesTable)
+      .where(eq(schema.studentProfilesTable.userId, auto));
+    expect(p!.caseClosedAt).toBeNull();
   });
 
   it("lists students purged in the next 14 days, hold pushes the date", async () => {

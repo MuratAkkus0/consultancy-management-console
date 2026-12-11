@@ -157,6 +157,9 @@ describe("anonymizeUser", () => {
       phone: null,
       image: null,
       birth_date: null,
+      birth_place: null,
+      gender: null,
+      timezone: null,
       status: "deleted",
       updated_at: expect.any(String),
     });
