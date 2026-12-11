@@ -21,6 +21,7 @@ import {
 } from "../db/index.js";
 import { and, eq, isNull, ne, or } from "drizzle-orm";
 import { appendErasure } from "./erasure-ledger.js";
+import { storageHealth } from "./storage.js";
 
 export function assertUserWithRole(
   user: User | undefined,
@@ -208,7 +209,15 @@ export const anonymizeUser = async (userId: string, userRole: UserRole) => {
       throw createHttpError(404, "User not found.");
     }
 
-    await appendErasure({ userId, role: userRole });
+    // While the firm's access is revoked the queued bytes cannot be deleted:
+    // say so in the ledger (AKK-820). The queue rows stay and the worker
+    // drains them once storage recovers.
+    await appendErasure({
+      userId,
+      role: userRole,
+      storageDeletionPending:
+        result.queuedKeys > 0 && storageHealth.isRevoked(),
+    });
 
     return result.user;
   });

@@ -436,6 +436,12 @@ Closed cases are purged automatically. A consultant (or admin) closes a case
 - **Ledger and restore:** every purge writes a ledger line first (`anonymize`
   for account data, `purge_documents` for documents only), so the replay at the
   next start re-applies it after a restore (see *Erasure ledger*).
+- **Rollback caveat:** an older backend build does not know the
+  `purge_documents` ledger action and treats such a line as corrupt, so its
+  replay refuses to start (exit 3). After the first retention purge, roll back
+  only to a build that includes AKK-813, or first remove the `purge_documents`
+  lines from the ledger (the purged documents then stay in the deletion queue
+  and the next backup restore must replay them by hand).
 - **Residual copies:** DB backups 14 days, ledger 30 days, noncurrent S3
   versions up to 27 days. A purged person can survive in backups for ~30 days.
 - **Inactivity limit:** activity is read from sessions, sent messages, uploads,

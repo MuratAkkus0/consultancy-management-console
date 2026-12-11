@@ -43,6 +43,7 @@ describe.skipIf(!TEST_DATABASE_URL)("s3 deletion worker (Postgres)", () => {
 
     vi.doMock("../../lib/storage.js", () => ({
       storage: { deleteObject },
+      storageHealth: { isRevoked: () => false },
     }));
     // Stand-in for the Better Auth session lookup: the caller is whoever the
     // x-test-user-id header names, as an active student.

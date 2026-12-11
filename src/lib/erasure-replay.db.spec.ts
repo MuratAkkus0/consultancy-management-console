@@ -149,6 +149,7 @@ describe.skipIf(!TEST_DATABASE_URL)(
 
       vi.doMock("./storage.js", () => ({
         storage: { deleteObject: vi.fn(() => Promise.resolve()) },
+        storageHealth: { isRevoked: () => false },
       }));
       // The caller is whoever x-test-user-id names, as an active student.
       vi.doMock("../middleware/auth.middleware.js", () => ({

@@ -229,7 +229,7 @@ const lastActivity = sql`greatest(
   coalesce((select max(s.updated_at) at time zone 'UTC' from sessions s where s.user_id = ${users.id}), '-infinity'),
   coalesce((select max(m.created_at) from messages m where m.sender_id = ${users.id}), '-infinity'),
   coalesce((select max(d.created_at) from documents d where d.uploaded_by_id = ${users.id}), '-infinity'),
-  coalesce((select max(a.scheduled_at) from appointments a where a.student_id = ${users.id}), '-infinity'),
+  coalesce((select max(a.scheduled_at) from appointments a where a.student_id = ${users.id} and a.scheduled_at <= now()), '-infinity'),
   coalesce((select max(p.created_at) from payments p where p.student_id = ${users.id}), '-infinity'),
   coalesce(${sp.keptOpenAt}, '-infinity')
 )`;
