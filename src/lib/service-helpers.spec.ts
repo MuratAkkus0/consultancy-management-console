@@ -13,6 +13,11 @@ const ledger = vi.hoisted(() => ({
 }));
 vi.mock("./erasure-ledger.js", () => ledger);
 
+const health = vi.hoisted(() => ({ revoked: false }));
+vi.mock("./storage.js", () => ({
+  storageHealth: { isRevoked: () => health.revoked },
+}));
+
 import { fakeDb, type RecordedQuery } from "../test/fake-db.js";
 import type { User } from "../db/types.js";
 
@@ -42,6 +47,7 @@ beforeEach(() => {
   fakeDb.reset();
   ledger.appendErasure.mockReset();
   ledger.appendErasure.mockResolvedValue(true);
+  health.revoked = false;
 });
 
 describe("isUniqueViolation / isForeignKeyViolation", () => {
@@ -249,9 +255,42 @@ describe("anonymizeUser: erasure ledger (AKK-542)", () => {
     expect(ledger.appendErasure).toHaveBeenCalledWith({
       userId,
       role: "student",
+      storageDeletionPending: false,
     });
     // Nothing runs after the append except the commit.
     expect(statementsBeforeAppend).toBe(fakeDb.queries.length);
+  });
+
+  it("marks the ledger line 'storage deletion pending' when storage is revoked and bytes are queued (AKK-820)", async () => {
+    health.revoked = true;
+    fakeDb
+      .queue([userRow("student")])
+      .on(/^delete from "documents"/, [{ documentKey: "students/x/a.pdf" }]);
+
+    await anonymizeUser(userId, "student");
+
+    // DB rows are deleted as usual and the queue entries are inserted (kept).
+    expect(fakeDb.find(/^delete from "documents"/)).toHaveLength(1);
+    expect(fakeDb.find(/^insert into "s3_deletion_queues"/)).toHaveLength(1);
+    expect(fakeDb.find(/^delete from "s3_deletion_queues"/)).toHaveLength(0);
+    expect(ledger.appendErasure).toHaveBeenCalledWith({
+      userId,
+      role: "student",
+      storageDeletionPending: true,
+    });
+  });
+
+  it("writes no pending marker while revoked when the user had no documents", async () => {
+    health.revoked = true;
+    fakeDb.queue([userRow("student")]);
+
+    await anonymizeUser(userId, "student");
+
+    expect(ledger.appendErasure).toHaveBeenCalledWith({
+      userId,
+      role: "student",
+      storageDeletionPending: false,
+    });
   });
 
   it("fails closed: a failed append rejects the erasure with that error", async () => {
