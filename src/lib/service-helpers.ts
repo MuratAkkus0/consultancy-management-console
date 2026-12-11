@@ -140,6 +140,9 @@ export const anonymizeUserInTx = async (
       phone: null,
       image: null,
       birthDate: null,
+      birthPlace: null,
+      gender: null,
+      timezone: null,
       status: "deleted",
     })
     .where(

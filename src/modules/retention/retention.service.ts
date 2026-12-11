@@ -133,6 +133,49 @@ export const updateSettings = async (
 
 const sp = studentProfilesTable;
 
+// Last sign of life of a student: account creation, session, a message they
+// sent, a document they uploaded, an appointment or payment, or the
+// consultant's "keep open". The timestamp columns without time zone hold UTC.
+const lastActivity = sql`greatest(
+  (${users.createdAt} at time zone 'UTC'),
+  coalesce((select max(s.updated_at) at time zone 'UTC' from sessions s where s.user_id = ${users.id}), '-infinity'),
+  coalesce((select max(m.created_at) from messages m where m.sender_id = ${users.id}), '-infinity'),
+  coalesce((select max(d.created_at) from documents d where d.uploaded_by_id = ${users.id}), '-infinity'),
+  coalesce((select max(a.scheduled_at) from appointments a where a.student_id = ${users.id}), '-infinity'),
+  coalesce((select max(p.created_at) from payments p where p.student_id = ${users.id}), '-infinity'),
+  coalesce(${sp.keptOpenAt}, '-infinity')
+)`;
+
+// An inactivity auto-close (case_closed_by null) is void once the student
+// shows life after it. A manual close by a consultant or admin is never void.
+const activeSinceAutoClose = sql`(${sp.caseClosedBy} is null and ${lastActivity} > ${sp.caseClosedAt})`;
+
+// Clears such closures, so the case is open again and the inactivity clock
+// starts over. Returns the number of cases reopened.
+const clearVoidAutoClosures = async (): Promise<number> => {
+  const rows = await db
+    .select({ userId: sp.userId })
+    .from(sp)
+    .innerJoin(users, eq(users.id, sp.userId))
+    .where(and(isNotNull(sp.caseClosedAt), activeSinceAutoClose));
+  let n = 0;
+  for (const { userId } of rows) {
+    const cleared = await db
+      .update(sp)
+      .set({ caseClosedAt: null, inactivityNotifiedAt: null })
+      .where(
+        and(
+          eq(sp.userId, userId),
+          isNotNull(sp.caseClosedAt),
+          isNull(sp.caseClosedBy),
+        ),
+      )
+      .returning({ userId: sp.userId });
+    n += cleared.length;
+  }
+  return n;
+};
+
 // A student whose clock has run out for `days`, with no hold, still present.
 // `documents` also needs the documents not purged yet.
 const dueWhere = (kind: "documents" | "account", days: number, now: Date) =>
@@ -140,6 +183,7 @@ const dueWhere = (kind: "documents" | "account", days: number, now: Date) =>
     eq(users.role, "student"),
     ne(users.status, "deleted"),
     isNotNull(sp.caseClosedAt),
+    sql`not ${activeSinceAutoClose}`,
     sql`${sp.caseClosedAt} + make_interval(days => ${days}) <= ${iso(now)}`,
     or(isNull(sp.retentionHoldUntil), lte(sp.retentionHoldUntil, now)),
     kind === "documents" ? isNull(sp.documentsPurgedAt) : undefined,
@@ -220,19 +264,6 @@ const purgeAccountOf = (userId: string, days: number, now: Date) =>
   });
 
 // ------------------------------------------------------- inactivity rule
-
-// Last sign of life of a student: account creation, session, a message they
-// sent, a document they uploaded, an appointment or payment, or the
-// consultant's "keep open". The timestamp columns without time zone hold UTC.
-const lastActivity = sql`greatest(
-  (${users.createdAt} at time zone 'UTC'),
-  coalesce((select max(s.updated_at) at time zone 'UTC' from sessions s where s.user_id = ${users.id}), '-infinity'),
-  coalesce((select max(m.created_at) from messages m where m.sender_id = ${users.id}), '-infinity'),
-  coalesce((select max(d.created_at) from documents d where d.uploaded_by_id = ${users.id}), '-infinity'),
-  coalesce((select max(a.scheduled_at) from appointments a where a.student_id = ${users.id}), '-infinity'),
-  coalesce((select max(p.created_at) from payments p where p.student_id = ${users.id}), '-infinity'),
-  coalesce(${sp.keptOpenAt}, '-infinity')
-)`;
 
 export interface InactivityResult {
   notified: number;
@@ -385,6 +416,9 @@ export const runRetentionPurge = async ({
     pruned: { events: 0, reveals: 0 },
   };
 
+  // An auto-closed case with later student activity is reopened, not purged.
+  if (!effectiveDry) await clearVoidAutoClosures();
+
   // Account erasure first: it also removes the documents.
   const accountDays = settings.accountDataAfterCaseClosedDays;
   if (accountDays !== null) {
@@ -502,6 +536,7 @@ export const listUpcoming = async (
         eq(users.role, "student"),
         ne(users.status, "deleted"),
         isNotNull(sp.caseClosedAt),
+        sql`not ${activeSinceAutoClose}`,
         or(
           s.documentsAfterCaseClosedDays === null
             ? undefined
