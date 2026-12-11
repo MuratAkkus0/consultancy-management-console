@@ -33,6 +33,7 @@ const {
   assertUserWithRole,
   isForeignKeyViolation,
   isUniqueViolation,
+  purgeStudentDocumentsInTx,
   softDeleteUser,
 } = await import("./service-helpers.js");
 
@@ -300,6 +301,88 @@ describe("anonymizeUserInTx", () => {
       queuedKeys: 2,
     });
     expect(ledger.appendErasure).not.toHaveBeenCalled();
+  });
+});
+
+describe("purgeStudentDocumentsInTx (AKK-813)", () => {
+  it("deletes the documents, queues keys with their bucket, marks the profile once", async () => {
+    fakeDb.on(/^delete from "documents"/, [
+      { documentKey: "students/x/a.pdf", bucket: null },
+      { documentKey: "students/x/b.pdf", bucket: "firm-bucket" },
+    ]);
+    const { db } = await import("../db/db.js");
+
+    await expect(purgeStudentDocumentsInTx(db, userId)).resolves.toEqual({
+      queuedKeys: 2,
+    });
+
+    const queue = fakeDb.writes.find((q) =>
+      q.sql.startsWith('insert into "s3_deletion_queues"'),
+    )!;
+    expect(queue.params).toEqual(
+      expect.arrayContaining(["students/x/b.pdf", "firm-bucket"]),
+    );
+    const mark = fakeDb.writes.find((q) =>
+      q.sql.startsWith('update "student_profiles"'),
+    )!;
+    expect(mark.sql).toMatch(/"documents_purged_at" = \$1/);
+    expect(mark.sql).toMatch(/"documents_purged_at" is null/);
+    expect(ledger.appendErasure).not.toHaveBeenCalled();
+  });
+
+  it("queues nothing when there are no documents", async () => {
+    const { db } = await import("../db/db.js");
+    await expect(purgeStudentDocumentsInTx(db, userId)).resolves.toEqual({
+      queuedKeys: 0,
+    });
+    expect(
+      fakeDb.writes.some((q) => q.sql.includes("s3_deletion_queues")),
+    ).toBe(false);
+  });
+});
+
+describe("student erasure removes the records beyond documents and profile (AKK-813)", () => {
+  const touched = () =>
+    fakeDb.writes.map((q) => /^(?:delete from|update) "(\w+)"/.exec(q.sql)![1]);
+
+  it("scrubs conversations, applications, appointments, assignments, courses, requirements and payment notes", async () => {
+    fakeDb.queue([userRow("student")]);
+    const { db } = await import("../db/db.js");
+
+    await anonymizeUserInTx(db, userId, "student");
+
+    expect(touched()).toEqual(
+      expect.arrayContaining([
+        "conversations",
+        "applications",
+        "appointments",
+        "consultant_assignments",
+        "student_courses",
+        "student_required_documents",
+        "payments",
+        "student_profiles",
+      ]),
+    );
+    const payments = fakeDb.writes.find((q) =>
+      q.sql.startsWith('update "payments"'),
+    )!;
+    expect(setValues(payments)).toMatchObject({ note: null });
+    // Payments are kept: never deleted.
+    expect(
+      fakeDb.writes.some((q) => q.sql.startsWith('delete from "payments"')),
+    ).toBe(false);
+  });
+
+  it("does not touch a student's records when a consultant is erased", async () => {
+    fakeDb.queue([userRow("consultant")]);
+    const { db } = await import("../db/db.js");
+
+    await anonymizeUserInTx(db, userId, "consultant");
+
+    const names = touched();
+    for (const t of ["conversations", "applications", "payments"]) {
+      expect(names).not.toContain(t);
+    }
   });
 });
 

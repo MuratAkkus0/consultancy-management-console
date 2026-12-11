@@ -9,6 +9,7 @@ import { config } from "./config/config.js";
 import swaggerUI from "swagger-ui-express";
 import onboardingRoutes from "./modules/onboarding/onboarding.routes.js";
 import studentsRoutes from "./modules/students/students.routes.js";
+import retentionRoutes from "./modules/retention/retention.routes.js";
 import consultantsRoutes from "./modules/consultants/consultants.routes.js";
 import assignmentsRoutes from "./modules/assignments/assignments.routes.js";
 import coursesRoutes from "./modules/courses/courses.routes.js";
@@ -160,6 +161,7 @@ app.use("/api/v1", apiLimiter);
 
 app.use("/api/v1/onboarding", onboardingRoutes);
 app.use("/api/v1/students", studentsRoutes);
+app.use("/api/v1/admin/retention", retentionRoutes);
 app.use("/api/v1/consultants", consultantsRoutes);
 app.use("/api/v1/assignments", assignmentsRoutes);
 app.use("/api/v1/courses", coursesRoutes);

@@ -10,7 +10,10 @@ import { eq } from "drizzle-orm";
 import { db } from "../db/db.js";
 import { users } from "../db/index.js";
 import { LedgerCorruptError, type ErasureEntry } from "./erasure-ledger.js";
-import { anonymizeUserInTx } from "./service-helpers.js";
+import {
+  anonymizeUserInTx,
+  purgeStudentDocumentsInTx,
+} from "./service-helpers.js";
 
 export interface ReplayResult {
   // Lines in the ledger, and distinct users among them.
@@ -21,6 +24,9 @@ export interface ReplayResult {
   pending: number;
   alreadyErased: number;
   notFound: number;
+  // Document-only purges (retention, AKK-813) re-applied or still pending.
+  documentPurgesApplied: number;
+  documentPurgesPending: number;
   s3KeysQueued: number;
 }
 
@@ -35,12 +41,19 @@ export const replayErasures = async (
     pending: 0,
     alreadyErased: 0,
     notFound: 0,
+    documentPurgesApplied: 0,
+    documentPurgesPending: 0,
     s3KeysQueued: 0,
   };
 
   // A user can appear twice (an erasure whose commit failed, then a retry).
   const userIds = [...new Set(entries.map((e) => e.userId))];
   result.users = userIds.length;
+  // A user with a full erasure in the ledger gets that; one with only a
+  // document purge gets just the document purge (the account stays).
+  const fullErasure = new Set(
+    entries.filter((e) => e.action === "anonymize").map((e) => e.userId),
+  );
 
   for (const userId of userIds) {
     const row = await db.query.users.findFirst({
@@ -54,6 +67,19 @@ export const replayErasures = async (
     }
     if (row.status === "deleted") {
       result.alreadyErased++;
+      continue;
+    }
+    if (!fullErasure.has(userId)) {
+      // Document purge only. Idempotent: no rows left means nothing queued.
+      if (!apply) {
+        result.documentPurgesPending++;
+        continue;
+      }
+      const purged = await db.transaction((tx) =>
+        purgeStudentDocumentsInTx(tx, userId),
+      );
+      result.documentPurgesApplied++;
+      result.s3KeysQueued += purged.queuedKeys;
       continue;
     }
     if (!apply) {

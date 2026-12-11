@@ -5,7 +5,37 @@ import type { PaginationParams, UuidParam } from "../../lib/validators.js";
 import type { User } from "../../db/types.js";
 import { logger } from "../../lib/logger.js";
 
+const caseAction =
+  (run: (actor: User, id: string) => Promise<unknown>) =>
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { id } = req.params as unknown as UuidParam;
+      res.json(await run(req.user as User, id));
+    } catch (err) {
+      next(err);
+    }
+  };
+
 export const studentsController = {
+  closeCase: caseAction(studentsService.closeCase),
+  reopenCase: caseAction(studentsService.reopenCase),
+  keepCaseOpen: caseAction(studentsService.keepCaseOpen),
+  setRetentionHold: async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { id } = req.params as unknown as UuidParam;
+      const { until } = req.body as { until: string | null };
+      res.json(
+        await studentsService.setRetentionHold(
+          req.user as User,
+          id,
+          until ? new Date(until) : null,
+        ),
+      );
+    } catch (err) {
+      next(err);
+    }
+  },
+
   list: async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { page, limit } = req.query as unknown as PaginationParams;

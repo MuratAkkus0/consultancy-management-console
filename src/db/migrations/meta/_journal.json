@@ -204,6 +204,13 @@
       "when": 1796920280814,
       "tag": "0028_firm_bucket_per_row",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796947834885,
+      "tag": "0029_retention_case_closed",
+      "breakpoints": true
     }
   ]
 }

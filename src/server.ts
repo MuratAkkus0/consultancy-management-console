@@ -15,6 +15,10 @@ import {
   startPendingUploadCleanup,
   stopPendingUploadCleanup,
 } from "./modules/documents/pending_upload_cleanup.scheduler.js";
+import {
+  startRetentionWorker,
+  stopRetentionWorker,
+} from "./modules/retention/retention.scheduler.js";
 import { ensureLedger, resolveLedgerPath } from "./lib/erasure-ledger.js";
 import {
   startErasureLedgerPrune,
@@ -63,6 +67,7 @@ const { shutdown, isShuttingDown } = createShutdown({
       stopS3DeletionWorker({ timeoutMs: WORKER_STOP_TIMEOUT_MS }),
       stopPendingUploadCleanup({ timeoutMs: WORKER_STOP_TIMEOUT_MS }),
       stopErasureLedgerPrune({ timeoutMs: WORKER_STOP_TIMEOUT_MS }),
+      stopRetentionWorker({ timeoutMs: WORKER_STOP_TIMEOUT_MS }),
       stopStorageProbe?.({ timeoutMs: WORKER_STOP_TIMEOUT_MS }) ?? true,
     ]),
   closeSocket,
@@ -119,6 +124,12 @@ const start = async () => {
       startPendingUploadCleanup({
         intervalMs: config.pendingUploadCleanup.intervalMs,
       });
+    }
+
+    // Purges write the erasure ledger, so they need it (always set in
+    // production; unset only in development).
+    if (config.retention.enabled) {
+      startRetentionWorker({ intervalMs: config.retention.intervalMs });
     }
 
     if (ledgerPath) {

@@ -233,6 +233,8 @@ describe.skipIf(!TEST_DATABASE_URL)(
         pending: 0,
         alreadyErased: 0,
         notFound: 0,
+        documentPurgesApplied: 0,
+        documentPurgesPending: 0,
         s3KeysQueued: 4,
       });
 

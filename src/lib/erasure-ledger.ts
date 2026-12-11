@@ -4,7 +4,10 @@
 // dist/jobs/erasure-replay.js re-applies them before the backend starts.
 //
 // One line per erasure, exactly these keys, nothing else:
-//   {"v":1,"ts":"<UTC ISO>","userId":"<uuid>","role":"student|consultant|admin","action":"anonymize"}
+//   {"v":1,"ts":"<UTC ISO>","userId":"<uuid>","role":"student|consultant|admin","action":"anonymize|purge_documents"}
+// "anonymize" is a full account erasure (manual or the retention purge);
+// "purge_documents" (AKK-813) is the retention purge of a student's documents
+// only, the account stays.
 // No name, no e-mail, no free text. The file is mode 600; in production it is
 // ~cmp_<inst>/state/erasure-ledger.jsonl (ERASURE_LEDGER_PATH, required there).
 //
@@ -32,12 +35,15 @@ const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 
+export const LEDGER_ACTIONS = ["anonymize", "purge_documents"] as const;
+export type LedgerAction = (typeof LEDGER_ACTIONS)[number];
+
 export interface ErasureEntry {
   v: typeof LEDGER_VERSION;
   ts: string;
   userId: string;
   role: UserRole;
-  action: "anonymize";
+  action: LedgerAction;
 }
 
 // The message carries the line number only, never the line: a corrupt line
@@ -96,7 +102,8 @@ const isEntry = (value: unknown): value is ErasureEntry => {
     UUID_RE.test(e.userId) &&
     typeof e.role === "string" &&
     (ROLES as readonly string[]).includes(e.role) &&
-    e.action === "anonymize"
+    typeof e.action === "string" &&
+    (LEDGER_ACTIONS as readonly string[]).includes(e.action)
   );
 };
 
@@ -190,7 +197,11 @@ export const ensureLedger = (path: string): Promise<void> =>
 // caller runs this inside the erasure transaction, so a throw rolls it back.
 // Returns false when the ledger is disabled (no path outside production).
 export const appendErasure = (
-  { userId, role }: { userId: string; role: UserRole },
+  {
+    userId,
+    role,
+    action = "anonymize",
+  }: { userId: string; role: UserRole; action?: LedgerAction },
   {
     path = resolveLedgerPath(),
     now = new Date(),
@@ -204,7 +215,7 @@ export const appendErasure = (
     ts: now.toISOString(),
     userId,
     role,
-    action: "anonymize",
+    action,
   };
   if (!isEntry(entry)) {
     // Never write a line the replay would reject.

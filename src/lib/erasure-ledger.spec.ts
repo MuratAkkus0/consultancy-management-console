@@ -192,6 +192,27 @@ describe("appendErasure", () => {
   });
 });
 
+describe("document-purge entries (AKK-813)", () => {
+  it("appendErasure writes the purge_documents action and parseLedger accepts it", async () => {
+    await ensureLedger(path);
+    await appendErasure(
+      { userId: A, role: "student", action: "purge_documents" },
+      { path },
+    );
+    const [entry] = await readLedger(path);
+    expect(entry).toMatchObject({ userId: A, action: "purge_documents" });
+  });
+
+  it("an unknown action is still a corrupt line", () => {
+    expect(() => parseLedger(line({ ...valid, action: "delete_all" }))).toThrow(
+      LedgerCorruptError,
+    );
+    expect(() => parseLedger(line({ ...valid, action: 1 }))).toThrow(
+      LedgerCorruptError,
+    );
+  });
+});
+
 describe("parseLedger", () => {
   it("parses well-formed lines and an empty ledger", () => {
     expect(parseLedger("")).toEqual([]);

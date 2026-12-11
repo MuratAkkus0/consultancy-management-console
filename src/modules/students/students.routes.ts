@@ -2,12 +2,14 @@ import { Router } from "express";
 import {
   requireAuth,
   requireRole,
+  validateBody,
   validateParams,
   validateQuery,
 } from "../../middleware/index.js";
 import { passportRevealLimiter } from "../../middleware/rate-limit.middleware.js";
 import { paginationSchema, uuidParamSchema } from "../../lib/validators.js";
 import { registerRoute } from "../../lib/openapi.js";
+import { retentionHoldSchema } from "../retention/retention.validators.js";
 import { studentsController } from "./students.controller.js";
 
 const router = Router();
@@ -170,6 +172,110 @@ router.post(
   requireRole("admin"),
   validateParams(uuidParamSchema),
   studentsController.activateById,
+);
+
+registerRoute({
+  method: "post",
+  path: "/api/v1/students/:id/close-case",
+  tags: ["Students"],
+  summary: "Close a student's case",
+  description:
+    "Starts the retention clock: documents and account data are purged automatically after the periods in the retention settings. Admin, or the actively assigned consultant. Idempotent.",
+  request: { params: uuidParamSchema },
+  responses: {
+    200: {
+      description:
+        "{ studentId, caseClosedAt, caseClosedBy, retentionHoldUntil, documentsPurgedAt }",
+    },
+    401: { description: "Not authenticated" },
+    403: { description: "Admin or consultant role required" },
+    404: NOT_FOUND,
+    409: { description: "Documents already purged" },
+  },
+});
+router.post(
+  "/:id/close-case",
+  requireAuth,
+  requireRole("admin", "consultant"),
+  validateParams(uuidParamSchema),
+  studentsController.closeCase,
+);
+
+registerRoute({
+  method: "post",
+  path: "/api/v1/students/:id/reopen-case",
+  tags: ["Students"],
+  summary: "Reopen a student's case",
+  description:
+    "Cancels the pending purge. Possible until the documents were purged (409 after). Admin, or the actively assigned consultant.",
+  request: { params: uuidParamSchema },
+  responses: {
+    200: {
+      description:
+        "{ studentId, caseClosedAt, caseClosedBy, retentionHoldUntil, documentsPurgedAt }",
+    },
+    401: { description: "Not authenticated" },
+    403: { description: "Admin or consultant role required" },
+    404: NOT_FOUND,
+    409: { description: "Documents already purged" },
+  },
+});
+router.post(
+  "/:id/reopen-case",
+  requireAuth,
+  requireRole("admin", "consultant"),
+  validateParams(uuidParamSchema),
+  studentsController.reopenCase,
+);
+
+registerRoute({
+  method: "post",
+  path: "/api/v1/students/:id/keep-open",
+  tags: ["Students"],
+  summary: "Keep a student's case open",
+  description:
+    "Answer to the inactivity notice: counts as activity and stops the 30-day auto-close.",
+  request: { params: uuidParamSchema },
+  responses: {
+    200: {
+      description:
+        "{ studentId, caseClosedAt, caseClosedBy, retentionHoldUntil, documentsPurgedAt }",
+    },
+    401: { description: "Not authenticated" },
+    403: { description: "Admin or consultant role required" },
+    404: NOT_FOUND,
+    409: { description: "Documents already purged" },
+  },
+});
+router.post(
+  "/:id/keep-open",
+  requireAuth,
+  requireRole("admin", "consultant"),
+  validateParams(uuidParamSchema),
+  studentsController.keepCaseOpen,
+);
+
+registerRoute({
+  method: "put",
+  path: "/api/v1/students/:id/retention-hold",
+  tags: ["Students"],
+  summary: "Set or lift a legal hold on a student's purge",
+  description:
+    "No purge happens before `until`, whatever the retention settings say. until=null lifts the hold. Admin only.",
+  request: { params: uuidParamSchema, body: retentionHoldSchema },
+  responses: {
+    200: { description: "The case state" },
+    404: NOT_FOUND,
+    ...ADMIN_ERRORS,
+  },
+});
+router.put(
+  "/:id/retention-hold",
+  requireAuth,
+  requireRole("admin"),
+  validateParams(uuidParamSchema),
+  validateBody(retentionHoldSchema),
+  studentsController.setRetentionHold,
 );
 
 export default router;
