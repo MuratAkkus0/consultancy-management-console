@@ -99,7 +99,7 @@ export const auth = betterAuth({
         type: "string",
         required: false,
         input: true,
-        defaultValue: "tr",
+        defaultValue: env.APP_DEFAULT_LANGUAGE,
       },
       timezone: { type: "string", required: false, input: true },
       status: {

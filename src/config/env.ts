@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SUPPORTED_LOCALES } from "../lib/locale.js";
 
 /**
  * The single source of truth for all environment variables.
@@ -35,6 +36,9 @@ const EnvObjectSchema = z.object({
   SUPPORT_EMAIL: emptyAsUnset(z.email().optional()),
   SUPPORT_PHONE: emptyAsUnset(z.string().optional()),
   EMAIL_LOGO_URL: emptyAsUnset(z.url().optional()),
+  // Language of new accounts without a choice and of e-mails to users with no
+  // stored language. Stays Turkish unless the installation sets it.
+  APP_DEFAULT_LANGUAGE: emptyAsUnset(z.enum(SUPPORTED_LOCALES).default("tr")),
 
   // DATABASE_URL — Postgres connection string
   DATABASE_URL: z.url(),

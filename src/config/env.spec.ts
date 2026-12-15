@@ -27,6 +27,7 @@ const ALL_KEYS = [
   "SUPPORT_EMAIL",
   "SUPPORT_PHONE",
   "EMAIL_LOGO_URL",
+  "APP_DEFAULT_LANGUAGE",
   "DATABASE_SSL_CA",
   "S3_SSE_ALGORITHM",
   "S3_SSE_KMS_KEY_ID",
@@ -73,6 +74,7 @@ describe("env", () => {
       APP_PORT: 3001,
       APP_LISTEN_HOST: "127.0.0.1",
       APP_NAME: "Consultancy Console",
+      APP_DEFAULT_LANGUAGE: "tr",
       S3_SSE_ALGORITHM: "AES256",
       S3_DELETION_WORKER_ENABLED: true,
       LOG_LEVEL: "info",
@@ -160,6 +162,23 @@ describe("env", () => {
 
     expect(exit).toHaveBeenCalledWith(1);
     expect(error).toHaveBeenCalledWith(expect.stringContaining(`  - ${key}`));
+  });
+
+  it("accepts a supported default language and treats empty as unset", async () => {
+    expect(
+      (await loadEnv({ APP_DEFAULT_LANGUAGE: "de" })).APP_DEFAULT_LANGUAGE,
+    ).toBe("de");
+    expect(
+      (await loadEnv({ APP_DEFAULT_LANGUAGE: "" })).APP_DEFAULT_LANGUAGE,
+    ).toBe("tr");
+  });
+
+  it("rejects an unsupported default language", async () => {
+    vi.spyOn(process, "exit").mockImplementation((() => {
+      throw new Error("exit");
+    }));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(loadEnv({ APP_DEFAULT_LANGUAGE: "fr" })).rejects.toThrow();
   });
 });
 
