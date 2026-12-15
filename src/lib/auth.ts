@@ -45,7 +45,12 @@ export const auth = betterAuth({
     // swallow instead of letting it bubble into a 500.
     sendResetPassword: async ({ user, url }) => {
       try {
-        const mail = resetPasswordEmail({ url, name: user.name });
+        const mail = resetPasswordEmail({
+          url,
+          name: user.name,
+          locale: (user as { preferredLanguage?: string | null })
+            .preferredLanguage,
+        });
         await sendMail({ to: user.email, ...mail });
       } catch (err) {
         log.error(errorCodes(err), "failed to send reset-password email");
@@ -72,6 +77,8 @@ export const auth = betterAuth({
         const mail = verifyEmail({
           url: verifyUrl.toString(),
           name: user.name,
+          locale: (user as { preferredLanguage?: string | null })
+            .preferredLanguage,
         });
         await sendMail({ to: user.email, ...mail });
       } catch (err) {

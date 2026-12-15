@@ -58,6 +58,7 @@ const person = (
   email: `${role}@example.test`,
   role,
   status,
+  preferredLanguage: null as string | null,
 });
 
 const doc = (uploadedById: string) => ({
@@ -156,6 +157,23 @@ describe("notifyDocumentUploaded", () => {
     expect(transport.sendPushToUser).toHaveBeenCalledExactlyOnceWith(
       ids.student,
       expect.objectContaining({ title: "Hesabınıza yeni bir evrak eklendi" }),
+    );
+  });
+
+  it("writes the e-mail in the recipient's own language", async () => {
+    withContext([
+      { ...person(ids.student, "student"), preferredLanguage: "de" },
+      person(ids.consultant, "consultant"),
+    ]);
+
+    notifyDocumentUploaded(doc(ids.consultant));
+    await settle();
+
+    expect(transport.sendMail).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        to: "student@example.test",
+        text: expect.stringContaining("Ihr Berater"),
+      }),
     );
   });
 
