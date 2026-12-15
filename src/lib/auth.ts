@@ -5,6 +5,7 @@ import { env } from "../config/env.js";
 import { randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
 import { users } from "../db/index.js";
+import { isValidLanguageInput } from "./locale.js";
 import { sendMail } from "./email/mailer.js";
 import { resetPasswordEmail, verifyEmail } from "./email/templates.js";
 import { config } from "../config/config.js";
@@ -151,6 +152,18 @@ export const auth = betterAuth({
     },
   },
   databaseHooks: {
+    user: {
+      create: {
+        // An unsupported language would hit the DB check constraint as a 500.
+        before: (user) => {
+          if (!isValidLanguageInput(user.preferredLanguage)) {
+            throw new APIError("BAD_REQUEST", {
+              message: "preferredLanguage must be one of tr, en, de.",
+            });
+          }
+        },
+      },
+    },
     session: {
       create: {
         before: async (session) => {

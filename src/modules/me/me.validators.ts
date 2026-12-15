@@ -1,4 +1,5 @@
 import z from "zod";
+import { SUPPORTED_LOCALES } from "../../lib/locale.js";
 import {
   educationLevelEnum,
   maritalStatusEnum,
@@ -25,7 +26,7 @@ const userSelfFields = z
     birthDate: z.coerce.date(),
     birthPlace: z.string().trim().max(100),
     gender: z.enum(userGenderEnum.enumValues),
-    preferredLanguage: z.string().trim().max(10),
+    preferredLanguage: z.enum(SUPPORTED_LOCALES),
     timezone: z.string().trim().max(50),
   })
   .partial();

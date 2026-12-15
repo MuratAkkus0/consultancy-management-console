@@ -1,4 +1,5 @@
 import z from "zod";
+import { SUPPORTED_LOCALES } from "../../lib/locale.js";
 import { consultantCertificateSchema, userGenderEnum } from "../../db/index.js";
 
 export const createConsultantSchema = z.object({
@@ -22,7 +23,7 @@ export const editConsultantSchema = z
         // JSON has no Date type; coerce the ISO string like me.validators.
         birthDate: z.coerce.date(),
         gender: z.enum(userGenderEnum.enumValues),
-        preferredLanguage: z.string().trim(),
+        preferredLanguage: z.enum(SUPPORTED_LOCALES),
       })
       .partial(),
     consultantProfile: z
