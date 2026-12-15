@@ -155,13 +155,14 @@ export const auth = betterAuth({
     user: {
       create: {
         // An unsupported language would hit the DB check constraint as a 500.
-        before: (user) => {
-          if (!isValidLanguageInput(user.preferredLanguage)) {
-            throw new APIError("BAD_REQUEST", {
-              message: "preferredLanguage must be one of tr, en, de.",
-            });
-          }
-        },
+        before: (user) =>
+          isValidLanguageInput(user.preferredLanguage)
+            ? Promise.resolve()
+            : Promise.reject(
+                new APIError("BAD_REQUEST", {
+                  message: "preferredLanguage must be one of tr, en, de.",
+                }),
+              ),
       },
     },
     session: {
