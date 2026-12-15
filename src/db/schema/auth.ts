@@ -1,10 +1,11 @@
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   pgTable,
   text,
   timestamp,
   boolean,
   index,
+  check,
   pgEnum,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -61,7 +62,13 @@ export const users = pgTable(
     timezone: text("timezone"),
     status: userStatusEnum("status").default("active"),
   },
-  (t) => [index("users_role_created_at_idx").on(t.role, t.createdAt)],
+  (t) => [
+    index("users_role_created_at_idx").on(t.role, t.createdAt),
+    check(
+      "users_preferred_language_check",
+      sql`${t.preferredLanguage} IS NULL OR ${t.preferredLanguage} IN ('tr', 'en', 'de')`,
+    ),
+  ],
 );
 
 export const sessions = pgTable(

@@ -90,3 +90,22 @@ describe("deletePushSubscriptionSchema", () => {
     ).toBe(false);
   });
 });
+
+describe("preferredLanguage on self-edit schemas", () => {
+  it("accepts tr, en and de and rejects anything else", async () => {
+    const { editStudentSelfSchema, editConsultantSelfSchema } =
+      await import("./me.validators.js");
+    for (const schema of [editStudentSelfSchema, editConsultantSelfSchema]) {
+      for (const preferredLanguage of ["tr", "en", "de"]) {
+        expect(schema.safeParse({ user: { preferredLanguage } }).success).toBe(
+          true,
+        );
+      }
+      for (const preferredLanguage of ["fr", "", "German", "de-DE"]) {
+        expect(schema.safeParse({ user: { preferredLanguage } }).success).toBe(
+          false,
+        );
+      }
+    }
+  });
+});
