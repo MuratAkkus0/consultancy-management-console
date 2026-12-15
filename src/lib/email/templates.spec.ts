@@ -10,6 +10,7 @@ const baseEnv = {
   EMAIL_LOGO_URL: undefined as string | undefined,
   SUPPORT_EMAIL: undefined as string | undefined,
   SUPPORT_PHONE: undefined as string | undefined,
+  APP_DEFAULT_LANGUAGE: "tr" as "tr" | "en" | "de",
 };
 
 const loadTemplates = async (over: Partial<typeof baseEnv> = {}) => {
@@ -234,5 +235,75 @@ describe("document reviewed emails", () => {
     expect(mail.html).not.toContain("Danışmanınız <strong");
     expect(mail.text).not.toContain("İnceleyen danışman");
     expect(mail.text).not.toContain("Gerekçe");
+  });
+});
+
+describe("language", () => {
+  const when = new Date("2026-03-05T10:30:00Z");
+
+  it("keeps Turkish by default, including dates", async () => {
+    const t = await loadTemplates();
+    const mail = t.documentUploadedForStudentEmail({
+      documentName: "x.pdf",
+      documentTypeName: "Pass",
+      uploaderName: "Ayşe",
+      url,
+      uploadedAt: when,
+    });
+    expect(mail.html).toContain('<html lang="tr">');
+    expect(mail.text).toContain("5 Mart 2026");
+  });
+
+  it("renders the recipient's German in all seven e-mails with German dates", async () => {
+    const t = await loadTemplates();
+    const base = {
+      locale: "de",
+      recipientName: "Max",
+      documentName: "x.pdf",
+      documentTypeName: "Pass",
+      url,
+    };
+    const mails = [
+      t.verifyEmail({ url, name: "Max", locale: "de" }),
+      t.resetPasswordEmail({ url, name: "Max", locale: "de" }),
+      t.documentUploadedForConsultantEmail({ ...base, uploaderName: "A" }),
+      t.documentUploadedForStudentEmail({ ...base, uploaderName: "A" }),
+      t.documentUploadedByAdminForStudentEmail(base),
+      t.documentReviewedForStudentEmail({
+        ...base,
+        reviewerName: "B",
+        reviewStatus: "rejected",
+        reason: "unleserlich",
+        reviewedAt: when,
+      }),
+      t.documentReviewedByAdminForStudentEmail({
+        ...base,
+        reviewStatus: "accepted",
+      }),
+    ];
+    for (const m of mails) {
+      expect(m.html).toContain('<html lang="de">');
+      expect(m.html).toContain("Bitte antworten Sie nicht");
+      expect(m.text).toContain("Guten Tag Max,");
+      expect(m.html + m.text).not.toMatch(/Merhaba|Belge|doğrula|şifre/i);
+    }
+    expect(mails[5]!.text).toContain("5. März 2026");
+    expect(mails[5]!.text).toContain("Begründung: unleserlich");
+    expect(mails[0]!.subject).toContain("Bestätigen Sie Ihre E-Mail-Adresse");
+  });
+
+  it("uses the installation default when the user has no language", async () => {
+    const t = await loadTemplates({ APP_DEFAULT_LANGUAGE: "de" });
+    expect(t.verifyEmail({ url }).html).toContain('<html lang="de">');
+    expect(t.verifyEmail({ url, locale: null }).html).toContain('lang="de"');
+    expect(t.verifyEmail({ url, locale: "klingon" }).html).toContain(
+      'lang="de"',
+    );
+    expect(t.verifyEmail({ url, locale: "tr" }).html).toContain('lang="tr"');
+  });
+
+  it("sends English users the Turkish copy until an English copy exists", async () => {
+    const t = await loadTemplates();
+    expect(t.verifyEmail({ url, locale: "en" }).html).toContain('lang="tr"');
   });
 });

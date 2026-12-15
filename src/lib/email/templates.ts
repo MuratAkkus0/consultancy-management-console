@@ -1,4 +1,6 @@
 import { env } from "../../config/env.js";
+import { isLocale, type Locale } from "../locale.js";
+import { emailCopy, type DocumentSentence, type EmailCopy } from "./copy.js";
 
 export interface EmailContent {
   subject: string;
@@ -40,6 +42,7 @@ const escapeHtml = (value: string) =>
     .replace(/'/g, "&#39;");
 
 interface LayoutInput {
+  copy: EmailCopy;
   subject: string;
   preheader: string;
   heading: string;
@@ -51,6 +54,7 @@ interface LayoutInput {
 
 // Tables and inline styles only: Outlook ignores modern layout and most clients strip <style>.
 const layout = ({
+  copy,
   subject,
   preheader,
   heading,
@@ -62,7 +66,7 @@ const layout = ({
   const href = escapeHtml(action.url);
 
   return `<!DOCTYPE html>
-<html lang="tr">
+<html lang="${copy.htmlLang}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -131,7 +135,7 @@ const layout = ({
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0 0;">
                 <tr>
                   <td style="background:${c.primarySoft};border:1px solid ${c.line};border-radius:12px;padding:16px 18px;font-family:${brand.font};font-size:13px;line-height:1.6;color:${c.muted};">
-                    Buton çalışmazsa bu bağlantıyı tarayıcınızın adres çubuğuna kopyalayın:<br />
+                    ${copy.buttonFallback}<br />
                     <a href="${href}" style="color:${c.primary};font-weight:600;word-break:break-all;text-decoration:underline;">${href}</a>
                   </td>
                 </tr>
@@ -162,13 +166,15 @@ const layout = ({
                   `<a href="${escapeHtml(brand.siteUrl)}" style="color:${c.muted};text-decoration:none;white-space:nowrap;">${escapeHtml(env.APP_WEB_HOST)}</a>`,
                 ]
                   .filter(Boolean)
-                  .join(`\n                <span style="color:${c.line};">·</span>\n                `)}
+                  .join(
+                    `\n                <span style="color:${c.line};">·</span>\n                `,
+                  )}
               </div>
               <div style="margin-top:12px;color:${c.subtle};">
-                Bu otomatik bir bilgilendirme e-postasıdır, lütfen yanıtlamayın.${
+                ${copy.autoNotice}${
                   brand.supportEmail
                     ? `<br />
-                Sorularınız için <a href="mailto:${escapeHtml(brand.supportEmail)}" style="color:${c.muted};">${escapeHtml(brand.supportEmail)}</a> adresine yazabilirsiniz.`
+                ${copy.writeToSupport(`<a href="mailto:${escapeHtml(brand.supportEmail)}" style="color:${c.muted};">${escapeHtml(brand.supportEmail)}</a>`)}`
                     : ""
                 }
               </div>
@@ -185,92 +191,118 @@ const layout = ({
 </html>`;
 };
 
-const greeting = (name?: string) =>
-  name ? `Merhaba ${name.trim()},` : "Merhaba,";
+// An unknown or missing language falls back to the installation default.
+export const resolveLocale = (value?: string | null): Locale =>
+  isLocale(value) ? value : env.APP_DEFAULT_LANGUAGE;
 
-const plain = (lines: string[]) =>
+// Timezone is pinned so a change in the server's TZ cannot shift the time recipients read.
+const dateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+const formatDateTime = (copy: EmailCopy, date: Date) => {
+  let f = dateTimeFormatters.get(copy.dateLocale);
+  if (!f) {
+    f = new Intl.DateTimeFormat(copy.dateLocale, {
+      dateStyle: "long",
+      timeStyle: "short",
+      timeZone: "Europe/Berlin",
+    });
+    dateTimeFormatters.set(copy.dateLocale, f);
+  }
+  return f.format(date);
+};
+
+const plain = (copy: EmailCopy, lines: string[]) =>
   [
     ...lines,
     "",
     "—",
     brand.name,
-    ...[[brand.supportEmail, brand.phone].filter(Boolean).join(" · ")].filter(Boolean),
+    ...[[brand.supportEmail, brand.phone].filter(Boolean).join(" · ")].filter(
+      Boolean,
+    ),
     brand.siteUrl,
     "",
-    "Bu otomatik bir bilgilendirme e-postasıdır, lütfen yanıtlamayın.",
+    copy.autoNotice,
   ].join("\n");
+
+interface Localized {
+  // Recipient language; falls back to the installation default.
+  locale?: string | null | undefined;
+}
 
 export const resetPasswordEmail = ({
   url,
   name,
   expiresInHours = 1,
+  locale,
 }: {
   url: string;
   name?: string;
   expiresInHours?: number;
-}): EmailContent => ({
-  subject: `Şifre sıfırlama isteği · ${brand.name}`,
-  text: plain([
-    greeting(name),
-    "",
-    `${brand.name} hesabınız için bir şifre sıfırlama isteği aldık.`,
-    "Yeni şifrenizi belirlemek için aşağıdaki bağlantıyı açın:",
-    "",
-    url,
-    "",
-    `Bu bağlantı güvenliğiniz için ${expiresInHours} saat sonra geçersiz olur ve yalnızca bir kez kullanılabilir.`,
-    "Bu isteği siz yapmadıysanız bu e-postayı yok sayabilirsiniz; şifreniz değişmeden kalır.",
-  ]),
-  html: layout({
-    subject: "Şifre sıfırlama isteği",
-    preheader: `Şifrenizi ${expiresInHours} saat içinde sıfırlayabilirsiniz.`,
-    heading: "Şifrenizi sıfırlayın",
-    bodyHtml: `<p style="margin:0 0 14px;">${escapeHtml(greeting(name))}</p>
-             <p style="margin:0;">Hesabınız için bir şifre sıfırlama isteği aldık. Yeni şifrenizi belirlemek için aşağıdaki butona tıklayın.</p>`,
-    action: { url, label: "Şifremi sıfırla" },
-    footnoteHtml: `<strong style="color:${brand.colors.muted};">Güvenlik notu:</strong> Bu bağlantı ${expiresInHours} saat sonra geçersiz olur ve yalnızca bir kez kullanılabilir. Bu isteği siz yapmadıysanız e-postayı yok sayabilirsiniz — şifreniz değişmeden kalır.`,
-  }),
-});
+} & Localized): EmailContent => {
+  const copy = emailCopy(resolveLocale(locale));
+  const t = copy.resetPassword;
+  return {
+    subject: t.subject(brand.name),
+    text: plain(copy, [
+      copy.greeting(name),
+      "",
+      ...t
+        .textLines(brand.name, expiresInHours)
+        .map((l) => (l === "{url}" ? url : l)),
+    ]),
+    html: layout({
+      copy,
+      subject: t.title,
+      preheader: t.preheader(expiresInHours),
+      heading: t.heading,
+      bodyHtml: `<p style="margin:0 0 14px;">${escapeHtml(copy.greeting(name))}</p>
+             <p style="margin:0;">${t.bodyHtml}</p>`,
+      action: { url, label: t.action },
+      footnoteHtml: t.footnoteHtml(
+        expiresInHours,
+        `color:${brand.colors.muted};`,
+      ),
+    }),
+  };
+};
 
 export const verifyEmail = ({
   url,
   name,
   expiresInHours = 1,
+  locale,
 }: {
   url: string;
   name?: string;
   expiresInHours?: number;
-}): EmailContent => ({
-  subject: `E-posta adresinizi doğrulayın · ${brand.name}`,
-  text: plain([
-    greeting(name),
-    "",
-    `${brand.name}: hoş geldiniz.`,
-    "Hesabınızı etkinleştirmek için e-posta adresinizi aşağıdaki bağlantıdan doğrulayın:",
-    "",
-    url,
-    "",
-    `Bu bağlantı ${expiresInHours} saat boyunca geçerlidir.`,
-    "Bu hesabı siz oluşturmadıysanız bu e-postayı yok sayabilirsiniz.",
-  ]),
-  html: layout({
-    subject: "E-posta adresinizi doğrulayın",
-    preheader: "Hesabınızı etkinleştirmek için tek bir adım kaldı.",
-    heading: "E-posta adresinizi doğrulayın",
-    bodyHtml: `<p style="margin:0 0 14px;">${escapeHtml(greeting(name))}</p>
-             <p style="margin:0 0 14px;"><strong style="color:${brand.colors.primary};">${escapeHtml(brand.name)}</strong>'ye hoş geldiniz. Yurt dışı eğitim yolculuğunuza başlamak için son bir adım kaldı.</p>
-             <p style="margin:0;">Hesabınızı etkinleştirmek için aşağıdaki butona tıklayarak e-posta adresinizi doğrulayın.</p>`,
-    action: { url, label: "E-postamı doğrula" },
-    footnoteHtml: `Bu bağlantı ${expiresInHours} saat boyunca geçerlidir. Bu hesabı siz oluşturmadıysanız bu e-postayı yok sayabilirsiniz.`,
-  }),
-});
-
-// Timezone is pinned so a change in the server's TZ cannot shift the time recipients read.
-const dateTimeFormatter = new Intl.DateTimeFormat("tr-TR", {
-  dateStyle: "long",
-  timeStyle: "short",
-  timeZone: "Europe/Berlin",
-});
+} & Localized): EmailContent => {
+  const copy = emailCopy(resolveLocale(locale));
+  const t = copy.verify;
+  const [welcome, instruction] = t.bodyHtml(
+    `<strong style="color:${brand.colors.primary};">${escapeHtml(brand.name)}</strong>`,
+  );
+  return {
+    subject: t.subject(brand.name),
+    text: plain(copy, [
+      copy.greeting(name),
+      "",
+      ...t
+        .textLines(brand.name, expiresInHours)
+        .map((l) => (l === "{url}" ? url : l)),
+    ]),
+    html: layout({
+      copy,
+      subject: t.title,
+      preheader: t.preheader,
+      heading: t.heading,
+      bodyHtml: `<p style="margin:0 0 14px;">${escapeHtml(copy.greeting(name))}</p>
+             <p style="margin:0 0 14px;">${welcome}</p>
+             <p style="margin:0;">${instruction}</p>`,
+      action: { url, label: t.action },
+      footnoteHtml: t.footnote(expiresInHours),
+    }),
+  };
+};
 
 const detailRow = (label: string, value: string, valueColor?: string) => {
   const c = brand.colors;
@@ -297,7 +329,7 @@ const detailCard = (rows: DetailRowTuple[], stripeColor?: string) => {
   </table>`;
 };
 
-export interface DocumentUploadedEmailBase {
+export interface DocumentUploadedEmailBase extends Localized {
   recipientName?: string;
   documentName: string;
   documentTypeName: string;
@@ -318,114 +350,75 @@ const documentUploadedEmail = (
     url,
     uploadedAt,
   }: DocumentUploadedEmailBase & { uploaderName?: string },
-  copy: {
-    subjectLead: string;
-    heading: string;
-    // Receives an empty string in variants that do not name the uploader.
-    sentenceHtml: (uploaderNameHtml: string) => string;
-    sentenceText: string;
-    uploaderLabel?: string;
-    actionLabel: string;
-    footnoteHtml: string;
-    footnoteText: string;
-  },
+  copy: EmailCopy,
+  sentence: DocumentSentence,
 ): EmailContent => {
-  const showUploader = Boolean(copy.uploaderLabel && uploaderName);
+  const showUploader = Boolean(sentence.uploaderLabel && uploaderName);
+  const d = copy.doc;
 
   const rows: DetailRowTuple[] = [
-    ["Belge", documentName],
-    ["Belge türü", documentTypeName],
+    [d.document, documentName],
+    [d.documentType, documentTypeName],
   ];
-  if (showUploader) rows.push([copy.uploaderLabel!, uploaderName!]);
-  if (uploadedAt) rows.push(["Yüklenme", dateTimeFormatter.format(uploadedAt)]);
+  if (showUploader) rows.push([sentence.uploaderLabel!, uploaderName!]);
+  if (uploadedAt) rows.push([d.uploaded, formatDateTime(copy, uploadedAt)]);
 
   return {
-    subject: `${copy.subjectLead}: ${documentName} · ${brand.name}`,
-    text: plain([
-      greeting(recipientName),
+    subject: `${sentence.subjectLead}: ${documentName} · ${brand.name}`,
+    text: plain(copy, [
+      copy.greeting(recipientName),
       "",
-      copy.sentenceText,
+      sentence.sentenceText,
       "",
-      `Belge: ${documentName}`,
-      `Belge türü: ${documentTypeName}`,
-      ...(showUploader ? [`${copy.uploaderLabel}: ${uploaderName}`] : []),
+      `${d.document}: ${documentName}`,
+      `${d.documentType}: ${documentTypeName}`,
+      ...(showUploader ? [`${sentence.uploaderLabel}: ${uploaderName}`] : []),
       ...(uploadedAt
-        ? [`Yüklenme: ${dateTimeFormatter.format(uploadedAt)}`]
+        ? [`${d.uploaded}: ${formatDateTime(copy, uploadedAt)}`]
         : []),
       "",
-      "Panele gitmek için:",
+      d.toPanel,
       url,
       "",
-      copy.footnoteText,
+      sentence.footnoteText,
     ]),
     html: layout({
-      subject: copy.heading,
+      copy,
+      subject: sentence.heading,
       preheader: `${documentTypeName} · ${documentName}`,
-      heading: copy.heading,
-      bodyHtml: `<p style="margin:0 0 14px;">${escapeHtml(greeting(recipientName))}</p>
-             <p style="margin:0;">${copy.sentenceHtml(showUploader ? `<strong style="color:${brand.colors.primary};">${escapeHtml(uploaderName!)}</strong>` : "")}</p>
+      heading: sentence.heading,
+      bodyHtml: `<p style="margin:0 0 14px;">${escapeHtml(copy.greeting(recipientName))}</p>
+             <p style="margin:0;">${sentence.sentenceHtml(showUploader ? `<strong style="color:${brand.colors.primary};">${escapeHtml(uploaderName!)}</strong>` : "")}</p>
              ${detailCard(rows)}`,
-      action: { url, label: copy.actionLabel },
-      footnoteHtml: copy.footnoteHtml,
+      action: { url, label: sentence.actionLabel },
+      footnoteHtml: sentence.footnoteHtml,
     }),
   };
 };
 
 export const documentUploadedForConsultantEmail = (
   input: DocumentUploadedEmailInput,
-): EmailContent =>
-  documentUploadedEmail(input, {
-    subjectLead: "Öğrenciniz yeni bir belge yükledi",
-    heading: "Yeni bir belge yüklendi",
-    sentenceHtml: (name) =>
-      `Öğrenciniz ${name} yeni bir belge yükledi. Belgeyi panelinizden inceleyebilirsiniz.`,
-    sentenceText:
-      "Öğrencilerinizden biri yeni bir belge yükledi. Belgeyi panelinizden inceleyebilirsiniz.",
-    uploaderLabel: "Öğrenci",
-    actionLabel: "Panelde incele",
-    footnoteHtml:
-      "Belgeyi inceledikten sonra panelden onaylayabilir ya da reddedebilirsiniz. Öğrenci, belgenin inceleme durumunu kendi hesabından takip eder.",
-    footnoteText:
-      "Belgeyi inceledikten sonra panelden onaylayabilir ya da reddedebilirsiniz.",
-  });
+): EmailContent => {
+  const copy = emailCopy(resolveLocale(input.locale));
+  return documentUploadedEmail(input, copy, copy.doc.consultant);
+};
 
 export const documentUploadedForStudentEmail = (
   input: DocumentUploadedEmailInput,
-): EmailContent =>
-  documentUploadedEmail(input, {
-    subjectLead: "Hesabınıza yeni bir belge eklendi",
-    heading: "Hesabınıza yeni bir belge eklendi",
-    sentenceHtml: (name) =>
-      `Danışmanınız ${name} hesabınıza yeni bir belge ekledi. Belgeyi hesabınızdan görüntüleyebilir ve indirebilirsiniz.`,
-    sentenceText:
-      "Danışmanınız hesabınıza yeni bir belge ekledi. Belgeyi hesabınızdan görüntüleyebilir ve indirebilirsiniz.",
-    uploaderLabel: "Yükleyen danışman",
-    actionLabel: "Panelde görüntüle",
-    footnoteHtml:
-      "Belge, hesabınızdaki belgeler bölümünde listelenir. Bu belgeyle ilgili bir sorunuz varsa danışmanınıza panelden mesaj gönderebilirsiniz.",
-    footnoteText:
-      "Belge, hesabınızdaki belgeler bölümünde listelenir. Sorularınızı danışmanınıza panelden iletebilirsiniz.",
-  });
+): EmailContent => {
+  const copy = emailCopy(resolveLocale(input.locale));
+  return documentUploadedEmail(input, copy, copy.doc.student);
+};
 
 // Admin uploads: the student is notified without being told who uploaded.
 export const documentUploadedByAdminForStudentEmail = (
   input: DocumentUploadedEmailBase,
-): EmailContent =>
-  documentUploadedEmail(input, {
-    subjectLead: "Hesabınıza yeni bir belge eklendi",
-    heading: "Hesabınıza yeni bir belge eklendi",
-    sentenceHtml: () =>
-      "Hesabınıza yeni bir belge eklendi. Belgeyi hesabınızdan görüntüleyebilir ve indirebilirsiniz.",
-    sentenceText:
-      "Hesabınıza yeni bir belge eklendi. Belgeyi hesabınızdan görüntüleyebilir ve indirebilirsiniz.",
-    actionLabel: "Panelde görüntüle",
-    footnoteHtml:
-      "Belge, hesabınızdaki belgeler bölümünde listelenir. Bu belgeyle ilgili bir sorunuz varsa danışmanınıza panelden mesaj gönderebilirsiniz.",
-    footnoteText:
-      "Belge, hesabınızdaki belgeler bölümünde listelenir. Sorularınızı danışmanınıza panelden iletebilirsiniz.",
-  });
+): EmailContent => {
+  const copy = emailCopy(resolveLocale(input.locale));
+  return documentUploadedEmail(input, copy, copy.doc.adminStudent);
+};
 
-export interface DocumentReviewedEmailBase {
+export interface DocumentReviewedEmailBase extends Localized {
   recipientName?: string;
   documentName: string;
   documentTypeName: string;
@@ -449,74 +442,72 @@ const documentReviewedEmail = ({
   url,
   reviewedAt,
   reason,
+  locale,
 }: DocumentReviewedEmailBase & { reviewerName?: string }): EmailContent => {
   const c = brand.colors;
+  const copy = emailCopy(resolveLocale(locale));
+  const r = copy.review;
   const accepted = reviewStatus === "accepted";
 
-  const verdict = accepted ? "Onaylandı" : "Reddedildi";
+  const verdict = accepted ? r.accepted : r.rejected;
   const verdictColor = accepted ? c.success : c.danger;
-  const heading = accepted ? "Belgeniz onaylandı" : "Belgeniz reddedildi";
-  const tail = accepted
-    ? "Bu belge için başka bir işlem yapmanıza gerek yok."
-    : "Belgeyi düzeltip yeniden yükleyebilirsiniz.";
+  const heading = accepted ? r.headingAccepted : r.headingRejected;
+  const tail = accepted ? r.tailAccepted : r.tailRejected;
   // The named form continues after the reviewer's name, so it cannot be reused
   // when the reviewer stays anonymous - each voice needs its own sentence.
   const lead = (reviewerHtml?: string) =>
     reviewerHtml
-      ? `Danışmanınız ${reviewerHtml} belgenizi inceledi ve ${accepted ? "onayladı" : "reddetti"}. ${tail}`
-      : `Belgeniz incelendi ve ${accepted ? "onaylandı" : "reddedildi"}. ${tail}`;
+      ? r.leadNamed(reviewerHtml, accepted, tail)
+      : r.leadAnon(accepted, tail);
 
   const rows: DetailRowTuple[] = [
-    ["Belge", documentName],
-    ["Belge türü", documentTypeName],
-    ["Sonuç", verdict, verdictColor],
+    [copy.doc.document, documentName],
+    [copy.doc.documentType, documentTypeName],
+    [r.result, verdict, verdictColor],
   ];
-  if (reviewerName) rows.push(["İnceleyen danışman", reviewerName]);
-  if (reviewedAt) rows.push(["İnceleme", dateTimeFormatter.format(reviewedAt)]);
+  if (reviewerName) rows.push([r.reviewer, reviewerName]);
+  if (reviewedAt) rows.push([r.reviewedAt, formatDateTime(copy, reviewedAt)]);
 
   const reasonHtml =
     !accepted && reason
-      ? `<p style="margin:14px 0 0;"><strong style="color:${c.primary};">Gerekçe:</strong> ${escapeHtml(reason)}</p>`
+      ? `<p style="margin:14px 0 0;"><strong style="color:${c.primary};">${r.reason}:</strong> ${escapeHtml(reason)}</p>`
       : "";
 
   return {
     subject: `${heading}: ${documentName} · ${brand.name}`,
-    text: plain([
-      greeting(recipientName),
+    text: plain(copy, [
+      copy.greeting(recipientName),
       "",
       lead(reviewerName),
-      ...(!accepted && reason ? ["", `Gerekçe: ${reason}`] : []),
+      ...(!accepted && reason ? ["", `${r.reason}: ${reason}`] : []),
       "",
-      `Belge: ${documentName}`,
-      `Belge türü: ${documentTypeName}`,
-      `Sonuç: ${verdict}`,
-      ...(reviewerName ? [`İnceleyen danışman: ${reviewerName}`] : []),
+      `${copy.doc.document}: ${documentName}`,
+      `${copy.doc.documentType}: ${documentTypeName}`,
+      `${r.result}: ${verdict}`,
+      ...(reviewerName ? [`${r.reviewer}: ${reviewerName}`] : []),
       ...(reviewedAt
-        ? [`İnceleme: ${dateTimeFormatter.format(reviewedAt)}`]
+        ? [`${r.reviewedAt}: ${formatDateTime(copy, reviewedAt)}`]
         : []),
       "",
-      "Panele gitmek için:",
+      copy.doc.toPanel,
       url,
       "",
-      accepted
-        ? "Onaylanan belgeler başvuru dosyanızda kullanılır."
-        : "Belgeyi düzelttikten sonra aynı belge türü için yeni bir yükleme yapabilirsiniz.",
+      accepted ? r.footnoteTextAccepted : r.footnoteTextRejected,
     ]),
     html: layout({
+      copy,
       subject: heading,
       preheader: `${documentTypeName} · ${documentName}`,
       heading,
-      bodyHtml: `<p style="margin:0 0 14px;">${escapeHtml(greeting(recipientName))}</p>
+      bodyHtml: `<p style="margin:0 0 14px;">${escapeHtml(copy.greeting(recipientName))}</p>
              <p style="margin:0;">${lead(reviewerName && `<strong style="color:${c.primary};">${escapeHtml(reviewerName)}</strong>`)}</p>
              ${reasonHtml}
              ${detailCard(rows, verdictColor)}`,
       action: {
         url,
-        label: accepted ? "Panelde görüntüle" : "Panelde yeniden yükle",
+        label: accepted ? r.actionAccepted : r.actionRejected,
       },
-      footnoteHtml: accepted
-        ? "Onaylanan belgeler başvuru dosyanızda kullanılır. Belgenin güncel bir sürümü gerekirse danışmanınız sizi bilgilendirir."
-        : "Belgeyi düzelttikten sonra aynı belge türü için yeni bir yükleme yapabilirsiniz. Neyin eksik olduğundan emin değilseniz danışmanınıza panelden mesaj gönderebilirsiniz.",
+      footnoteHtml: accepted ? r.footnoteHtmlAccepted : r.footnoteHtmlRejected,
     }),
   };
 };

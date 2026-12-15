@@ -44,6 +44,7 @@ interface Person {
   id: string;
   name: string;
   email: string;
+  language: string | null;
   role: "admin" | "consultant" | "student";
 }
 
@@ -59,6 +60,7 @@ const loadContext = async (documentTypeId: string, personIds: string[]) => {
         id: true,
         name: true,
         email: true,
+        preferredLanguage: true,
         role: true,
         status: true,
       },
@@ -72,6 +74,7 @@ const loadContext = async (documentTypeId: string, personIds: string[]) => {
       id: person.id,
       name: person.name,
       email: person.email,
+      language: person.preferredLanguage,
       role: person.role,
     });
   }
@@ -147,6 +150,7 @@ export const notifyDocumentUploaded = (document: NotifiableDocument): void =>
           to: counterpart.email,
           ...documentUploadedForConsultantEmail({
             recipientName: counterpart.name,
+            locale: counterpart.language,
             uploaderName: student.name,
             ...shared,
           }),
@@ -175,6 +179,7 @@ export const notifyDocumentUploaded = (document: NotifiableDocument): void =>
           to: student.email,
           ...documentUploadedByAdminForStudentEmail({
             recipientName: student.name,
+            locale: student.language,
             ...shared,
           }),
         },
@@ -192,6 +197,7 @@ export const notifyDocumentUploaded = (document: NotifiableDocument): void =>
         to: student.email,
         ...documentUploadedForStudentEmail({
           recipientName: student.name,
+          locale: student.language,
           uploaderName: counterpart.name,
           ...shared,
         }),
@@ -216,6 +222,7 @@ export const notifyDocumentReviewed = (
 
     const shared = {
       recipientName: student.name,
+      locale: student.language,
       documentName: document.documentName,
       documentTypeName,
       reviewStatus,
