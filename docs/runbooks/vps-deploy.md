@@ -27,10 +27,26 @@ on master are deployed. The AKK-543 sections stay as the design for later.
 | settings | repository secrets / variables | GitHub environment `demo`: secret `VPS_ENV_FILE` (own `BETTER_AUTH_SECRET`, `PASSPORT_ENC_KEY`, `APP_DEFAULT_LANGUAGE=de`, `RETENTION_JOB_ENABLED=false`), variables `CMP_INSTALLATION=demo`, `PUBLIC_WEB_HOST`, `PUBLIC_API_HOST` |
 
 Demo guards (a `demo` environment that lacks a value falls back to the
-production repository value, so each one is checked): `CMP_INSTALLATION` must
-be `demo`, both hosts must start with `demo`, `VPS_ENV_FILE` must contain
-`APP_WEB_HOST=<demo web host>` (checked before upload and again on the host),
-and the demo needs its own `APP_PORT` (not 3001) in `~/apps/demo-infra/app.env`.
+production repository value, so each one is checked; `deploy/demo-guard.sh`,
+tested in `deploy/test/workflow-guards.test.sh`, Aegis AKK-1022):
+
+- `CMP_INSTALLATION` must be `demo`.
+- The hosts must be exactly `demo.akkusstudio.com` and
+  `demo-api.akkusstudio.com` (no `demo.*` prefix match).
+- `VPS_ENV_FILE` must set `APP_WEB_HOST=demo.akkusstudio.com` and hold no
+  cloud credential: every `AWS_*` / `S3_*` / `FIRM_S3_*` key with `KEY`,
+  `SECRET`, `TOKEN`, `PASSWORD`, `ROLE_ARN` or `EXTERNAL_ID` in its name must
+  be empty (`AWS_ACCESS_KEY_ID=`, `AWS_SECRET_ACCESS_KEY=`; upload is off).
+  Checked before upload and again on the host; only key names are logged.
+- `~/apps/demo-infra/app.env` (wins over `.env`) must set `DATABASE_URL` to
+  `postgresql://…@127.0.0.1:15440/<db>` and `AWS_REDIS_URL` to
+  `redis://…@127.0.0.1:16390`, without a query string, and its own `APP_PORT`
+  (not 3001). `install-demo.sh` writes exactly that.
+- The GitHub environments `demo` and `production` only accept deployments
+  from `master` (deployment branch policy), so a workflow copy on another
+  branch cannot read their secrets. Residual risk: `VPS_SSH_KEY` / `VPS_HOST`
+  are repository secrets, so anyone with write access could reach otto_agent
+  through a modified workflow; accepted while Murat is the only collaborator.
 
 Demo, first time: `bash deploy/infra/install-demo.sh` as otto_agent (from a
 checkout of master), then run both deploy workflows with `installation=demo`,

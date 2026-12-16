@@ -65,12 +65,10 @@ jobs:
             # CMP_INSTALLATION exists only as a 'demo' environment variable, so
             # this proves the environment's settings were loaded.
             test "$ENV_INSTALLATION" = "demo" || { echo "Environment variable CMP_INSTALLATION is '$ENV_INSTALLATION', expected 'demo': the 'demo' environment is not set up (docs/runbooks/vps-deploy.md)." >&2; exit 1; }
-            for host in "$WEB_HOST" "$API_HOST"; do
-              case "$host" in
-                demo.* | demo-*) ;;
-                *) echo "The demo only serves demo.* / demo-* host names; got a production host (environment fell back to repository variables?)." >&2; exit 1 ;;
-              esac
-            done
+            # Exact demo host names (Aegis AKK-1022 F1); same values as
+            # DEMO_WEB_HOST / DEMO_API_HOST in deploy/demo-guard.sh, which the
+            # 'Check demo settings' step and remote-release.sh apply again.
+            test "$WEB_HOST" = "demo.akkusstudio.com" && test "$API_HOST" = "demo-api.akkusstudio.com" || { echo "The demo serves exactly demo.akkusstudio.com and demo-api.akkusstudio.com (environment fell back to repository variables?)." >&2; exit 1; }
           else
             test -z "$ENV_INSTALLATION" || { echo "CMP_INSTALLATION is '$ENV_INSTALLATION' in a production deploy." >&2; exit 1; }
           fi
@@ -110,6 +108,15 @@ jobs:
             exit 1
           fi
           echo "Commit $(git rev-parse HEAD) is on master."
+
+      # The checked-out guard (on master, checked above), before any SSH step.
+      - name: Check demo settings
+        if: inputs.installation == 'demo'
+        run: |
+          set -euo pipefail
+          source deploy/demo-guard.sh
+          demo_hosts_ok "$WEB_HOST" "$API_HOST"
+          echo "Demo host names checked."
 
       - uses: actions/setup-node@v6
         with:
@@ -229,12 +236,14 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$ENV_FILE" || { echo "VPS_ENV_FILE secret is empty" >&2; exit 1; }
-          # The demo must never receive production's env file (AKK-1017): an
-          # environment without its own VPS_ENV_FILE falls back to the
-          # repository secret. Checked before upload; only the result is logged.
-          if [ "$INST" = "demo" ] && ! printf '%s\n' "$ENV_FILE" | grep -qxF "APP_WEB_HOST=$WEB_HOST"; then
-            echo "VPS_ENV_FILE has no 'APP_WEB_HOST=$WEB_HOST' line: it is not the demo's env file. Nothing uploaded." >&2
-            exit 1
+          # The demo must never receive production's env file or production
+          # values (AKK-1017, Aegis AKK-1022 F2): an environment without its own
+          # VPS_ENV_FILE falls back to the repository secret. demo_env_ok wants
+          # APP_WEB_HOST=demo.akkusstudio.com and no cloud credentials. Checked
+          # before upload; only key names are logged, never values.
+          if [ "$INST" = "demo" ]; then
+            source deploy/demo-guard.sh
+            printf '%s\n' "$ENV_FILE" | demo_env_ok || { echo "VPS_ENV_FILE is not a valid demo env file. Nothing uploaded." >&2; exit 1; }
           fi
 
           # The SMTP block is added only when both secrets are set. With one or

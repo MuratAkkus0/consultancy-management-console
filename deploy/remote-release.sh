@@ -36,18 +36,6 @@ case "$INST" in
   demo)
     PREFIX="demo"
     WEB_PORT="3041"
-    # The demo never serves a production host name (AKK-1017): a GitHub
-    # environment that fell back to the repository's production variables
-    # stops here, before anything is written.
-    for host in "$WEB_HOST" "$API_HOST"; do
-      case "$host" in
-        demo.* | demo-*) ;;
-        *)
-          echo "The demo installation only serves demo.* / demo-* host names, not '$host'." >&2
-          exit 1
-          ;;
-      esac
-    done
     ;;
   *)
     echo "Unknown installation '$INST' (prod or demo)." >&2
@@ -112,6 +100,21 @@ CADDY_DEST="/etc/caddy/sites/otto/$PREFIX.caddy"
 CADDY_BACKUP=""
 # Set once update_caddy has written CADDY_DEST; restore_caddy undoes only that.
 CADDY_CHANGED=""
+
+# The demo never serves anything but its own two host names (AKK-1017, Aegis
+# AKK-1022 F1): a GitHub environment that fell back to the repository's
+# production variables stops here, before anything is written. The guard comes
+# from the release being deployed (deploy/demo-guard.sh), so it is the reviewed
+# version of this very commit.
+if [ "$INST" = "demo" ]; then
+  if [ ! -f "$RELEASE_DIR/deploy/demo-guard.sh" ]; then
+    echo "The release lacks deploy/demo-guard.sh; refusing a demo deploy." >&2
+    exit 1
+  fi
+  # shellcheck source=deploy/demo-guard.sh
+  source "$RELEASE_DIR/deploy/demo-guard.sh"
+  demo_hosts_ok "$WEB_HOST" "$API_HOST" || exit 1
+fi
 
 PUBLIC_HOST="$API_HOST"
 PUBLIC_HEALTH_URL="https://$PUBLIC_HOST/health"
@@ -472,12 +475,16 @@ fi
 HEALTH_URL="http://127.0.0.1:$APP_PORT/health"
 echo "Installation: $INST, backend port: $APP_PORT"
 
-# The demo's .env must be the demo's own (AKK-1017): a GitHub environment that
-# fell back to the repository's production VPS_ENV_FILE has the production web
-# host here. Only the comparison result is printed, never the file.
-if [ "$INST" != "prod" ] && [ "$(read_env "$SHARED_DIR/.env" APP_WEB_HOST)" != "$WEB_HOST" ]; then
-  echo "APP_WEB_HOST in $SHARED_DIR/.env is not $WEB_HOST: this is not the $INST installation's env file." >&2
-  exit 1
+# The demo's .env must be the demo's own (AKK-1017, Aegis AKK-1022 F2): the
+# demo web host and no cloud credentials. app.env, which wins over .env, must
+# point at the demo's Postgres (127.0.0.1:15440) and Valkey (127.0.0.1:16390).
+# Only key names are printed, never values.
+if [ "$INST" = "demo" ]; then
+  if ! demo_env_ok < "$SHARED_DIR/.env"; then
+    echo "$SHARED_DIR/.env is not a valid demo env file." >&2
+    exit 1
+  fi
+  demo_infra_env_ok "$INFRA_ENV" || exit 1
 fi
 
 for container in "${INFRA_CONTAINERS[@]}"; do
