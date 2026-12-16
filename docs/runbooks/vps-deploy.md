@@ -5,6 +5,44 @@ VPS, and how to provision, deploy, roll back and restore them. Decisions:
 AKK-221 / AKK-193 `decision-log`; access separation and the second
 installation: AKK-543 (design AKK-530 `fix-plan` §1 and §4).
 
+## Current state (AKK-1017): otto_agent flow, two installations
+
+**The AKK-543 layout below (cmp_<inst> users, deploy gate, /etc/cmp) was never
+provisioned on the host.** Both repositories deploy the way they did before
+AKK-543 (owner direction on AKK-684): the runner connects as `otto_agent` with
+the repository secrets `VPS_HOST` / `VPS_SSH_KEY` (pinned `VPS_KNOWN_HOSTS`) and
+streams `deploy/remote-release.sh <sha> <web> <api> <prod|demo>`. Only commits
+on master are deployed. The AKK-543 sections stay as the design for later.
+
+| | `prod` (workflow input `production`) | `demo` (input `demo`) |
+|---|---|---|
+| hosts | `app.akkusstudio.com`, `api.akkusstudio.com` | `demo.akkusstudio.com`, `demo-api.akkusstudio.com` |
+| dirs (otto_agent) | `~/apps/consultancy-{backend,frontend,infra}` | `~/apps/demo-{backend,frontend,infra}` |
+| units | `consultancy-*.service/.timer` | `demo-*` (rendered from the same units, `MemoryMax=512M`) |
+| backend / frontend port | 3001 / 3010 | 3040 / 3041 |
+| Postgres / Valkey | `consultancy-postgres` 15432 / `consultancy-valkey` 16379 | `demo-postgres` 15440 / `demo-valkey` 16390 (mem caps 384m / 96m) |
+| Caddy file | `/etc/caddy/sites/otto/consultancy.caddy` | `/etc/caddy/sites/otto/demo.caddy` |
+| state | `~/state` | `~/state/demo` |
+| pre-migration backup | `consultancy-backup.service` (local + S3) | local `pg_dump` to `~/backups/demo` (last 5) |
+| settings | repository secrets / variables | GitHub environment `demo`: secret `VPS_ENV_FILE` (own `BETTER_AUTH_SECRET`, `PASSPORT_ENC_KEY`, `APP_DEFAULT_LANGUAGE=de`, `RETENTION_JOB_ENABLED=false`), variables `CMP_INSTALLATION=demo`, `PUBLIC_WEB_HOST`, `PUBLIC_API_HOST` |
+
+Demo guards (a `demo` environment that lacks a value falls back to the
+production repository value, so each one is checked): `CMP_INSTALLATION` must
+be `demo`, both hosts must start with `demo`, `VPS_ENV_FILE` must contain
+`APP_WEB_HOST=<demo web host>` (checked before upload and again on the host),
+and the demo needs its own `APP_PORT` (not 3001) in `~/apps/demo-infra/app.env`.
+
+Demo, first time: `bash deploy/infra/install-demo.sh` as otto_agent (from a
+checkout of master), then run both deploy workflows with `installation=demo`,
+backend first. Demo data is synthetic only; document upload stays off (no S3
+bucket of its own).
+
+Demo removal: `systemctl --user disable --now demo-backend.service
+demo-frontend.service demo-s3-deadletter-check.timer demo-storage-check.timer`,
+`rm /etc/caddy/sites/otto/demo.caddy`, `caddy validate --config
+/etc/caddy/Caddyfile --adapter caddyfile && sudo systemctl reload caddy`, then
+`docker compose -p demo-infra down -v` and delete the two DNS records.
+
 ## Access model (AKK-543, F5)
 
 Several installations (`prod`, `pilot`, …) share the host. Each one runs as its
