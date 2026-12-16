@@ -232,7 +232,9 @@ jobs:
           MAIL_SMTP_HOST: smtp-relay.brevo.com
           MAIL_SMTP_PORT: "587"
           MAIL_SMTP_SECURE: "false"
-          MAIL_SMTP_FROM: no-reply@akkusstudio.com
+          # The demo shares production's Brevo key, so its mail must be
+          # recognisable (Aegis AKK-1022): its own sender address.
+          MAIL_SMTP_FROM: ${{ inputs.installation == 'demo' && 'no-reply-demo@akkusstudio.com' || 'no-reply@akkusstudio.com' }}
         run: |
           set -euo pipefail
           test -n "$ENV_FILE" || { echo "VPS_ENV_FILE secret is empty" >&2; exit 1; }

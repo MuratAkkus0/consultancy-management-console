@@ -36,7 +36,8 @@ tested in `deploy/test/workflow-guards.test.sh`, Aegis AKK-1022):
 - `VPS_ENV_FILE` must set `APP_WEB_HOST=demo.akkusstudio.com` and hold no
   cloud credential: every `AWS_*` / `S3_*` / `FIRM_S3_*` key with `KEY`,
   `SECRET`, `TOKEN`, `PASSWORD`, `ROLE_ARN` or `EXTERNAL_ID` in its name must
-  be empty (`AWS_ACCESS_KEY_ID=`, `AWS_SECRET_ACCESS_KEY=`; upload is off).
+  be empty or the placeholder `demo-no-s3` (the schema requires
+  `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`; upload is off).
   Checked before upload and again on the host; only key names are logged.
 - `~/apps/demo-infra/app.env` (wins over `.env`) must set `DATABASE_URL` to
   `postgresql://…@127.0.0.1:15440/<db>` and `AWS_REDIS_URL` to
@@ -47,6 +48,16 @@ tested in `deploy/test/workflow-guards.test.sh`, Aegis AKK-1022):
   branch cannot read their secrets. Residual risk: `VPS_SSH_KEY` / `VPS_HOST`
   are repository secrets, so anyone with write access could reach otto_agent
   through a modified workflow; accepted while Murat is the only collaborator.
+
+Demo mail: the demo uses the same Brevo SMTP key as production (repository
+secrets `SMTP_USER` / `SMTP_PASS`) but sends as `no-reply-demo@akkusstudio.com`,
+so its mail is distinguishable (Aegis AKK-1022). **Rotation list:** the shared
+Brevo SMTP key is on it; rotate it in Brevo, update `SMTP_USER` / `SMTP_PASS`,
+then redeploy both installations (production and demo).
+
+Demo infra: Valkey runs with `--maxmemory 64mb` inside its 96m container cap
+(production: 256mb); `install-demo.sh` also refuses to run while ports
+15440, 16390, 3040 or 3041 are held by anything but the demo itself.
 
 Demo, first time: `bash deploy/infra/install-demo.sh` as otto_agent (from a
 checkout of master), then run both deploy workflows with `installation=demo`,

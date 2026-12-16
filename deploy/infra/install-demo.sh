@@ -5,7 +5,8 @@
 #
 #   ~/apps/demo-infra/{compose.yaml,.env,app.env}   (all mode 600)
 #   containers demo-postgres (127.0.0.1:15440), demo-valkey (127.0.0.1:16390)
-#   volumes of compose project demo-infra, memory caps 384m / 96m
+#   volumes of compose project demo-infra, memory caps 384m / 96m,
+#   Valkey --maxmemory 64mb; ports 3040 (backend) and 3041 (frontend) must be free
 #   APP_PORT=3040 for the demo backend (deploy/remote-release.sh <..> demo)
 #
 # Run once as otto_agent from a checkout or release of this repo:
@@ -23,16 +24,27 @@ PREFIX="demo"
 PG_PORT=15440
 VALKEY_PORT=16390
 APP_PORT=3040
+# The demo frontend's port (deploy_vps.yml of the frontend repo, demo-frontend.service).
+WEB_PORT=3041
+# The demo Valkey container is capped at 96m (compose.limits.yaml below), so
+# production's '--maxmemory 256mb' becomes 64mb, leaving room for overhead.
+VALKEY_MAXMEMORY=64mb
 SRC="$(cd "$(dirname "$0")" && pwd)"
 INFRA_DIR="$HOME/apps/$PREFIX-infra"
 export DOCKER_HOST="${DOCKER_HOST:-unix://${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/docker.sock}"
 export PG_PORT VALKEY_PORT
 
 # The ports must be free, or ours already (a re-run).
-for port in "$PG_PORT" "$VALKEY_PORT" "$APP_PORT"; do
+# The app ports may be held by the demo's own running services (a re-run).
+for port in "$PG_PORT" "$VALKEY_PORT" "$APP_PORT" "$WEB_PORT"; do
   if ss -ltnH "( sport = :$port )" | grep -q . \
     && ! docker ps --format '{{.Names}} {{.Ports}}' | grep -q "^$PREFIX-.*:$port->"; then
-    if [ "$port" != "$APP_PORT" ] || ! systemctl --user is-active --quiet "$PREFIX-backend.service"; then
+    case "$port" in
+      "$APP_PORT") own="$PREFIX-backend.service" ;;
+      "$WEB_PORT") own="$PREFIX-frontend.service" ;;
+      *) own="" ;;
+    esac
+    if [ -z "$own" ] || ! systemctl --user is-active --quiet "$own"; then
       echo "Port $port is already in use by something else." >&2
       exit 1
     fi
@@ -46,10 +58,15 @@ install -d -m 700 "$INFRA_DIR"
 # service. Rendered, so the demo follows the same images and settings.
 sed -e "s/^name: consultancy-infra\$/name: $PREFIX-infra/" \
   -e "s/container_name: consultancy-/container_name: $PREFIX-/" \
+  -e "s/--maxmemory 256mb/--maxmemory $VALKEY_MAXMEMORY/" \
   "$SRC/compose.yaml" > "$INFRA_DIR/compose.yaml.tmp"
 grep -q "^name: $PREFIX-infra\$" "$INFRA_DIR/compose.yaml.tmp" || { echo "compose.yaml has no 'name: consultancy-infra' line." >&2; exit 1; }
 if grep -q 'container_name: consultancy-' "$INFRA_DIR/compose.yaml.tmp"; then
   echo "A production container name is left in the demo compose file." >&2
+  exit 1
+fi
+if ! grep -q -- "--maxmemory $VALKEY_MAXMEMORY " "$INFRA_DIR/compose.yaml.tmp"; then
+  echo "compose.yaml has no '--maxmemory 256mb' to lower to $VALKEY_MAXMEMORY for the demo." >&2
   exit 1
 fi
 mv "$INFRA_DIR/compose.yaml.tmp" "$INFRA_DIR/compose.yaml"

@@ -17,6 +17,9 @@ DEMO_API_HOST="demo-api.akkusstudio.com"
 # Ports of demo-postgres / demo-valkey (deploy/infra/install-demo.sh).
 DEMO_PG_PORT="15440"
 DEMO_REDIS_PORT="16390"
+# The only non-empty value a demo credential key may hold: a visible placeholder
+# for keys the env schema requires (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY).
+DEMO_NO_CREDENTIAL="demo-no-s3"
 
 # demo_env_value <key>: reads an env file on stdin and prints the value systemd's
 # EnvironmentFile would use: the last assignment wins; leading blanks, an
@@ -39,8 +42,8 @@ demo_hosts_ok() {
 #   - name the demo web host (APP_WEB_HOST), so production's file is refused;
 #   - carry no cloud credential: document upload is off in the demo, so every
 #     AWS_* / S3_* / FIRM_S3_* key that holds a key, secret, token, password,
-#     role or external ID must be empty. A non-empty one means a production
-#     value was copied in.
+#     role or external ID must be empty or the placeholder 'demo-no-s3'.
+#     Anything else means a production value was copied in.
 demo_env_ok() {
   local content web keys
   content="$(cat)"
@@ -49,12 +52,21 @@ demo_env_ok() {
     echo "The demo env file must set APP_WEB_HOST=$DEMO_WEB_HOST: this is not the demo's env file." >&2
     return 1
   fi
-  # Key names with a non-empty value ('KEY=' and 'KEY=""' are empty).
-  keys="$(printf '%s\n' "$content" |
-    sed -nE "s/^[[:space:]]*(export[[:space:]]+)?((AWS|S3|FIRM_S3)_[A-Z0-9_]*(KEY|SECRET|TOKEN|PASSWORD|ROLE_ARN|EXTERNAL_ID)[A-Z0-9_]*)[[:space:]]*=[[:space:]]*[\"']?[^\"'[:space:]].*\$/\\2/p" |
-    sort -u | tr '\n' ' ')"
+  # Credential keys whose value is neither empty nor the placeholder
+  # $DEMO_NO_CREDENTIAL. Every such key is read with demo_env_value, so the
+  # value systemd would load is the one judged.
+  local key value
+  keys=""
+  for key in $(printf '%s\n' "$content" |
+    sed -nE 's/^[[:space:]]*(export[[:space:]]+)?((AWS|S3|FIRM_S3)_[A-Z0-9_]*(KEY|SECRET|TOKEN|PASSWORD|ROLE_ARN|EXTERNAL_ID)[A-Z0-9_]*)[[:space:]]*=.*$/\2/p' |
+    sort -u); do
+    value="$(printf '%s\n' "$content" | demo_env_value "$key")"
+    if [ -n "$value" ] && [ "$value" != "$DEMO_NO_CREDENTIAL" ]; then
+      keys="$keys$key "
+    fi
+  done
   if [ -n "$keys" ]; then
-    echo "The demo env file must not hold cloud credentials (upload is off in the demo); set these empty: $keys" >&2
+    echo "The demo env file must not hold cloud credentials (upload is off in the demo); set these empty or to $DEMO_NO_CREDENTIAL: $keys" >&2
     return 1
   fi
 }

@@ -37,6 +37,7 @@ check "demo requires CMP_INSTALLATION=demo" 'test "$ENV_INSTALLATION" = "demo"'
 check "demo hosts are exact before checkout" 'test "$WEB_HOST" = "demo.akkusstudio.com" && test "$API_HOST" = "demo-api.akkusstudio.com"'
 check "demo hosts checked with the guard before SSH" 'demo_hosts_ok "$WEB_HOST" "$API_HOST"'
 check "demo env file checked with the guard before upload" 'printf '"'"'%s\n'"'"' "$ENV_FILE" | demo_env_ok'
+check "demo mail has its own sender" "'no-reply-demo@akkusstudio.com' || 'no-reply@akkusstudio.com'"
 check "installation passed to remote-release.sh" '"$SHA" "$WEB_HOST" "$API_HOST" "$INST" < deploy/remote-release.sh'
 
 master="$(line_of '- name: Require a commit that is on master')"
@@ -101,6 +102,14 @@ AWS_ACCESS_KEY_ID=
 AWS_SECRET_ACCESS_KEY=""'
 env_ok() { printf '%s\n' "$1" | demo_env_ok; }
 ok "env: demo env file with empty credentials" env_ok "$GOOD_ENV"
+ok "env: placeholder demo-no-s3 credentials" env_ok "APP_WEB_HOST=demo.akkusstudio.com
+AWS_ACCESS_KEY_ID=demo-no-s3
+AWS_SECRET_ACCESS_KEY=\"demo-no-s3\""
+refused "env: placeholder overridden by a later real value" env_ok "$GOOD_ENV
+AWS_SECRET_ACCESS_KEY=demo-no-s3
+AWS_SECRET_ACCESS_KEY=realvalue"
+refused "env: placeholder as a prefix only" env_ok "$GOOD_ENV
+AWS_SECRET_ACCESS_KEY=demo-no-s3x"
 refused "env: production web host" env_ok "${GOOD_ENV/demo.akkusstudio.com/app.akkusstudio.com}"
 refused "env: no APP_WEB_HOST" env_ok "AWS_ACCESS_KEY_ID="
 refused "env: APP_WEB_HOST=demo.evil.com" env_ok "APP_WEB_HOST=demo.evil.com"
