@@ -38,6 +38,11 @@ tested in `deploy/test/workflow-guards.test.sh`, Aegis AKK-1022):
   `SECRET`, `TOKEN`, `PASSWORD`, `ROLE_ARN` or `EXTERNAL_ID` in its name must
   be empty or the placeholder `demo-no-s3` (the schema requires
   `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`; upload is off).
+  `AWS_PROFILE`, `AWS_SHARED_CREDENTIALS_FILE` and
+  `AWS_CONTAINER_CREDENTIALS_*` are not checked: otto_agent holds no AWS
+  credential files or role (no `~/.aws`, no `AWS_*` in the login or
+  `systemctl --user` environment, no instance metadata endpoint; checked
+  2026-12-16). Check this again before the first demo deploy.
   Checked before upload and again on the host; only key names are logged.
 - `~/apps/demo-infra/app.env` (wins over `.env`) must set `DATABASE_URL` to
   `postgresql://…@127.0.0.1:15440/<db>` and `AWS_REDIS_URL` to
