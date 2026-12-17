@@ -33,10 +33,50 @@ export interface MailOptions {
   html: string;
 }
 
+const domainOf = (address: string) =>
+  address.slice(address.lastIndexOf("@") + 1).toLowerCase();
+
+// An allowlist entry is a full address ("a@b.c") or a domain ("@b.c", "b.c").
+export const isRecipientAllowed = (
+  address: string,
+  allowlist: readonly string[] | undefined = env.MAIL_RECIPIENT_ALLOWLIST,
+): boolean => {
+  if (!allowlist) return true;
+  const addr = address.trim().toLowerCase();
+  // Each entry must be one plain address: nodemailer would split "a,b" and
+  // send to both, so anything list-like or display-name-like is rejected.
+  if (/[,;<>"\s]/.test(addr) || addr.split("@").length !== 2) return false;
+  const domain = domainOf(addr);
+  return allowlist.some((entry) =>
+    entry.includes("@") && !entry.startsWith("@")
+      ? entry === addr
+      : entry.replace(/^@/, "") === domain,
+  );
+};
+
 export const sendMail = async (options: MailOptions): Promise<void> => {
+  let { to } = options;
+  if (env.MAIL_RECIPIENT_ALLOWLIST) {
+    const all = Array.isArray(to) ? to : [to];
+    const kept = all.filter((a) => isRecipientAllowed(a));
+    const dropped = all.filter((a) => !kept.includes(a));
+    if (dropped.length > 0) {
+      // Count and domains only, never a full address.
+      log.warn(
+        {
+          droppedCount: dropped.length,
+          droppedDomains: [...new Set(dropped.map(domainOf))],
+        },
+        "mail recipients dropped by MAIL_RECIPIENT_ALLOWLIST",
+      );
+    }
+    if (kept.length === 0) return;
+    to = Array.isArray(options.to) ? kept : kept[0]!;
+  }
   await getTransporter().sendMail({
     from: env.SMTP_FROM,
     ...options,
+    to,
   });
 };
 

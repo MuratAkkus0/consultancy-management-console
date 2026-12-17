@@ -28,7 +28,7 @@ const ALLOWED = new Set([
   "src/modules/students/students.controller.ts",
   "src/modules/students/students.routes.ts",
   "src/modules/students/students.service.ts",
-  "scripts/seed-demo/seed.ts",
+  "src/jobs/demo-seed/seed.ts",
 ]);
 
 describe("passport number consumers", () => {

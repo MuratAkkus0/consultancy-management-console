@@ -4,8 +4,8 @@
 // the database resolves and that the demo data follows the app's rules (one
 // active consultant per student, meetings only with the own consultant, no
 // overlapping appointments, ...). Exit code 1 if anything is wrong.
-import { closeDb } from "../src/db/index.js";
-import { checkIntegrity, demoCounts } from "./seed-demo/seed.js";
+import { closeDb } from "../db/index.js";
+import { checkIntegrity, demoCounts } from "./demo-seed/seed.js";
 
 try {
   console.log("Demo rows per table:");
