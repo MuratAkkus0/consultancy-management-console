@@ -172,6 +172,20 @@ describe("MAIL_RECIPIENT_ALLOWLIST", () => {
     expect(log.warn).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    "x@evil.test,y@demo.example.test",
+    "x@evil.test;y@demo.example.test",
+    "x@evil.test, y@demo.example.test",
+    "Eve <y@demo.example.test>",
+    '"a@evil.test"@demo.example.test',
+    "a@b@demo.example.test",
+    "x@evil.test y@demo.example.test",
+  ])("rejects multi-address or non-plain recipient %j", async (to) => {
+    const { mailer, transport } = await withList(["@demo.example.test"]);
+    await mailer.sendMail({ ...message, to });
+    expect(transport.sendMail).not.toHaveBeenCalled();
+  });
+
   it("does not filter when the list is unset", async () => {
     const { mailer, transport, log } = await withList(undefined);
     await mailer.sendMail({ ...message, to: "anyone@other.example.test" });

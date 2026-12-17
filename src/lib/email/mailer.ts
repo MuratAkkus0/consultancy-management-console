@@ -43,6 +43,9 @@ export const isRecipientAllowed = (
 ): boolean => {
   if (!allowlist) return true;
   const addr = address.trim().toLowerCase();
+  // Each entry must be one plain address: nodemailer would split "a,b" and
+  // send to both, so anything list-like or display-name-like is rejected.
+  if (/[,;<>"\s]/.test(addr) || addr.split("@").length !== 2) return false;
   const domain = domainOf(addr);
   return allowlist.some((entry) =>
     entry.includes("@") && !entry.startsWith("@")
