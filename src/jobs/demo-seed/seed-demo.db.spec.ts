@@ -5,9 +5,9 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type * as DbModule from "../../src/db/index.js";
+import type * as DbModule from "../../db/index.js";
 import type * as SeedModule from "./seed.js";
-import type * as MailerModule from "../../src/lib/email/mailer.js";
+import type * as MailerModule from "../../lib/email/mailer.js";
 
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 
@@ -40,12 +40,12 @@ describe.skipIf(!TEST_DATABASE_URL)("demo seed (Postgres)", () => {
     process.env.DATABASE_URL = TEST_DATABASE_URL;
     vi.resetModules();
     // Demo addresses are fake: the seed must never try to mail them.
-    vi.doMock("../../src/lib/email/mailer.js", async (importOriginal) => ({
+    vi.doMock("../../lib/email/mailer.js", async (importOriginal) => ({
       ...(await importOriginal<typeof MailerModule>()),
       sendMail,
     }));
 
-    schema = await import("../../src/db/index.js");
+    schema = await import("../../db/index.js");
     db = schema.db;
     const { migrate } = await import("drizzle-orm/node-postgres/migrator");
     await migrate(db, { migrationsFolder: "./src/db/migrations" });
@@ -132,7 +132,7 @@ describe.skipIf(!TEST_DATABASE_URL)("demo seed (Postgres)", () => {
   }, 120_000);
 
   it("creates users that can sign in, without sending any e-mail", async () => {
-    const { auth } = await import("../../src/lib/auth.js");
+    const { auth } = await import("../../lib/auth.js");
     const ok = await auth.api.signInEmail({
       body: { email: seed.demoEmail("priya.raman"), password: PASSWORD },
     });

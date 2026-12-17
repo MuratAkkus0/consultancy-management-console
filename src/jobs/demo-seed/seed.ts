@@ -37,10 +37,10 @@ import {
   type EducationLevel,
   type LanguageLevel,
   type TargetProgram,
-} from "../../src/db/index.js";
-import { auth } from "../../src/lib/auth.js";
-import { passportColumns } from "../../src/lib/passport-number.js";
-import { addS3DocumentsToDeletionQueue } from "../../src/lib/service-helpers.js";
+} from "../../db/index.js";
+import { auth } from "../../lib/auth.js";
+import { passportColumns } from "../../lib/passport-number.js";
+import { addS3DocumentsToDeletionQueue } from "../../lib/service-helpers.js";
 import {
   CONSULTANTS,
   COUNTRIES,
@@ -284,20 +284,23 @@ const ensureUsers = async (
     const email = demoEmail(spec.key);
     if (idByEmail.has(email)) continue;
 
-    const user = await ctx.internalAdapter.createUser({
-      email,
-      name: `${spec.firstName} ${spec.lastName}`,
-      emailVerified: true,
-      firstName: spec.firstName,
-      lastName: spec.lastName,
-      gender: spec.gender,
-      phone: spec.phone,
-      birthDate: spec.birthDate,
-      role: spec.role,
-      status: "active",
-      preferredLanguage: "en",
-      timezone: "Europe/Berlin",
-    });
+    const user = await ctx.internalAdapter.createUser(
+      {
+        email,
+        name: `${spec.firstName} ${spec.lastName}`,
+        emailVerified: true,
+        firstName: spec.firstName,
+        lastName: spec.lastName,
+        gender: spec.gender,
+        phone: spec.phone,
+        birthDate: spec.birthDate,
+        role: spec.role,
+        status: "active",
+        preferredLanguage: "en",
+        timezone: "Europe/Berlin",
+      },
+      { method: "admin" },
+    );
     await ctx.internalAdapter.linkAccount({
       userId: user.id,
       providerId: "credential",

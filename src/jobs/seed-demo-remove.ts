@@ -9,9 +9,9 @@
 // added (countries, document types, languages) are kept.
 //
 // Env: DEMO_SEED_ALLOW_PRODUCTION must be "true" when NODE_ENV=production.
-import { closeDb } from "../src/db/index.js";
-import { removeDemo } from "./seed-demo/seed.js";
-import { assertRunAllowed } from "./seed-demo/guard.js";
+import { closeDb } from "../db/index.js";
+import { removeDemo } from "./demo-seed/seed.js";
+import { assertRunAllowed } from "./demo-seed/guard.js";
 
 const dryRun = process.argv.includes("--dry-run");
 

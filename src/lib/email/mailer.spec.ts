@@ -125,3 +125,59 @@ describe("mailer with SMTP config", () => {
     );
   });
 });
+
+describe("MAIL_RECIPIENT_ALLOWLIST", () => {
+  const withList = (list?: string[]) =>
+    loadMailer({
+      ...smtpEnv,
+      MAIL_RECIPIENT_ALLOWLIST: list,
+    } as Partial<typeof smtpEnv>);
+
+  it("sends to an allowed full address, case-insensitively", async () => {
+    const { mailer, transport } = await withList(["a@demo.example.test"]);
+    await mailer.sendMail({ ...message, to: "A@Demo.Example.Test" });
+    expect(transport.sendMail).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["@demo.example.test", "demo.example.test"])(
+    "sends to any address of the domain entry %s",
+    async (entry) => {
+      const { mailer, transport } = await withList([entry]);
+      await mailer.sendMail({ ...message, to: "x@DEMO.example.test" });
+      expect(transport.sendMail).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("sends nothing and does not throw when every recipient is dropped", async () => {
+    const { mailer, transport, log } = await withList(["a@demo.example.test"]);
+    await expect(
+      mailer.sendMail({ ...message, to: "prospect@other.example.test" }),
+    ).resolves.toBeUndefined();
+    expect(transport.sendMail).not.toHaveBeenCalled();
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    const logged = JSON.stringify(log.warn.mock.calls);
+    expect(logged).toContain("other.example.test");
+    expect(logged).not.toContain("prospect@");
+  });
+
+  it("keeps the allowed recipients of a mixed list", async () => {
+    const { mailer, transport, log } = await withList(["@demo.example.test"]);
+    await mailer.sendMail({
+      ...message,
+      to: ["ok@demo.example.test", "no@other.example.test"],
+    });
+    expect(transport.sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({ to: ["ok@demo.example.test"] }),
+    );
+    expect(log.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not filter when the list is unset", async () => {
+    const { mailer, transport, log } = await withList(undefined);
+    await mailer.sendMail({ ...message, to: "anyone@other.example.test" });
+    expect(transport.sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({ to: "anyone@other.example.test" }),
+    );
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+});

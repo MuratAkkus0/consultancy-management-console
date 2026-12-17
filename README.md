@@ -160,6 +160,11 @@ or invoice files are created, so nothing points at a missing S3 object.
 - With `NODE_ENV=production` all three write scripts also require
   `DEMO_SEED_ALLOW_PRODUCTION=true`.
 
+The seed code lives in `src/jobs/demo-seed/` and is compiled into the release
+as `dist/jobs/seed-demo.js`, `seed-demo-remove.js` and `seed-demo-check.js`.
+Prospect logins for the demo: see the demo section of
+`docs/runbooks/vps-deploy.md` (`dist/jobs/demo-login.js`).
+
 `husky` runs lint on pre-commit and typecheck on pre-push; CI repeats both on every push.
 
 ## Roadmap

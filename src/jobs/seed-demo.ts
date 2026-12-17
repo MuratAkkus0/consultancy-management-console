@@ -11,9 +11,9 @@
 //   DEMO_SEED_ALLOW_PRODUCTION     must be "true" when NODE_ENV=production
 //
 // The password is never printed; demo logins are <first>.<last>@demo.akkusstudio.com.
-import { closeDb } from "../src/db/index.js";
-import { checkIntegrity, demoCounts, seedDemo } from "./seed-demo/seed.js";
-import { assertRunAllowed } from "./seed-demo/guard.js";
+import { closeDb } from "../db/index.js";
+import { checkIntegrity, demoCounts, seedDemo } from "./demo-seed/seed.js";
+import { assertRunAllowed } from "./demo-seed/guard.js";
 
 try {
   assertRunAllowed();

@@ -5,7 +5,7 @@
 // marker that `seed:demo:remove` keys on. Universities and cities are real
 // public institutions so the demo looks like a German study-abroad agency.
 
-import type { EducationLevel, UserGender } from "../../src/db/index.js";
+import type { EducationLevel, UserGender } from "../../db/index.js";
 
 // All demo users live under this domain. It is the ONLY marker the remove
 // script trusts; never reuse it for real accounts.

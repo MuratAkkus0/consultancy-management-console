@@ -709,3 +709,34 @@ docker compose --env-file .env pull && docker compose --env-file .env up -d --wa
 `POSTGRES_PASSWORD` only applies when the volume is first created. To rotate
 it: `ALTER ROLE consultancy PASSWORD ...` inside the container, update `.env`,
 re-run `install.sh` (rewrites `app.env`), restart the backend.
+
+## Demo: switches for one external prospect (AKK-1044, AKK-1049)
+
+All of these are optional and change nothing while unset, so production is
+untouched. Set them in the `demo` installation's environment only.
+
+| Variable | Effect |
+| --- | --- |
+| `MAIL_RECIPIENT_ALLOWLIST` | Comma list of addresses or domains (`@mail.akkusstudio.com`). `sendMail` drops every other recipient and logs one warn line with the dropped count and domains, never an address. |
+| `AUTH_SIGNUP_ENABLED=false` | `/api/auth/sign-up*` answers 403. Admins can still create consultants (server-side). |
+| `DEMO_LOGIN_ENABLED`, `DEMO_LOGIN_CREDENTIAL_TO`, `DEMO_LOGIN_STATE_FILE` | Switch the prospect-login job on, name the only mailbox that receives passwords, and the JSON state file (absolute path, e.g. `%h/state/demo-login.json`; no DB change). |
+
+The release now contains `dist/jobs/seed-demo.js`, `seed-demo-remove.js` and
+`seed-demo-check.js` (same behaviour and guard as `npm run seed:demo*`; they
+read `DEMO_SEED_PASSWORD` and need `DEMO_SEED_ALLOW_PRODUCTION=true` under
+`NODE_ENV=production`). `deploy/remote-release.sh` does not run them.
+
+Prospect logins, as the demo installation user, in the release directory:
+
+```bash
+node dist/jobs/demo-login.js create --label p01 [--days 14] [--role admin]
+node dist/jobs/demo-login.js list
+node dist/jobs/demo-login.js revoke --label p01
+node dist/jobs/demo-login.js expire     # revokes every p* login past its expiry; run daily
+```
+
+`create` refuses unless `APP_WEB_HOST` is `demo.akkusstudio.com` and
+`DEMO_LOGIN_ENABLED=true`, refuses while another `p*` login is active, mails
+the generated password to `DEMO_LOGIN_CREDENTIAL_TO` (which must pass the
+allowlist) and prints label, user and expiry only. `revoke` sets the user
+`inactive` and deletes its sessions.

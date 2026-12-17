@@ -260,6 +260,48 @@ const EnvObjectSchema = z.object({
     .default("true")
     .transform((value) => value === "true" || value === "1"),
 
+  // Optional allowlist for outgoing mail (demo installation): a comma list of
+  // full addresses (a@b.c) or domains (@b.c or b.c). When set, sendMail drops
+  // every recipient not on it. Unset sends to everyone, as before.
+  MAIL_RECIPIENT_ALLOWLIST: emptyAsUnset(
+    z
+      .string()
+      .transform((s) =>
+        s
+          .split(",")
+          .map((e) => e.trim().toLowerCase())
+          .filter(Boolean),
+      )
+      .optional(),
+  ),
+
+  // Self-service sign-up. "false" turns POST /api/auth/sign-up/email off
+  // (demo installation). Not z.coerce.boolean(), see SMTP_SECURE.
+  AUTH_SIGNUP_ENABLED: emptyAsUnset(
+    z
+      .enum(["true", "false"])
+      .default("true")
+      .transform((value) => value === "true"),
+  ),
+
+  // Demo prospect logins (src/jobs/demo-login.ts). The job runs only when
+  // DEMO_LOGIN_ENABLED=true AND APP_WEB_HOST is demo.akkusstudio.com.
+  DEMO_LOGIN_ENABLED: emptyAsUnset(
+    z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
+  ),
+  // The only address the job mails a new password to (must pass the allowlist).
+  DEMO_LOGIN_CREDENTIAL_TO: emptyAsUnset(z.email().optional()),
+  // JSON file holding label + expiry of the prospect logins. Absolute path.
+  DEMO_LOGIN_STATE_FILE: emptyAsUnset(
+    z
+      .string()
+      .refine((p) => p.startsWith("/"), "must be an absolute path")
+      .optional(),
+  ),
+
   // Web Push (VAPID). Push is enabled only when all three are set.
   VAPID_PUBLIC_KEY: z.string().optional(),
   VAPID_PRIVATE_KEY: z.string().optional(),

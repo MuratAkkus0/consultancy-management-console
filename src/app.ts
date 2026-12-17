@@ -1,3 +1,4 @@
+import { blockSignUpWhenDisabled } from "./middleware/signup-disabled.middleware.js";
 import express from "express";
 import { storageHealth } from "./lib/storage.js";
 import cors from "cors";
@@ -67,6 +68,7 @@ app.use(requestLogger);
 
 const authHandler = toNodeHandler(auth);
 app.use("/api/auth", authGeneralLimiter);
+app.use("/api/auth", blockSignUpWhenDisabled);
 for (const [path, limiter] of sensitiveAuthLimiters) {
   app.use(path, limiter);
 }

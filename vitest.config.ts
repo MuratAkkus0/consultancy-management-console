@@ -48,6 +48,13 @@ export default defineConfig({
         "src/**/*.types.ts",
         // Process bootstrap: opens the HTTP server, sockets and signal handlers.
         "src/server.ts",
+        // One-shot job entry points and the demo seed (db-backed, covered by
+        // *.db.spec.ts in CI's db-integration job, not by the unit run); the
+        // demo-login rules in demo-login/core.ts stay covered.
+        "src/jobs/seed-demo*.ts",
+        "src/jobs/demo-seed/**",
+        "src/jobs/demo-login.ts",
+        "src/jobs/demo-login/real.ts",
       ],
       reporter: ["text", "text-summary", "json-summary", "html"],
       // CI gate (AKK-185): about 1-2 points under the level reached on
