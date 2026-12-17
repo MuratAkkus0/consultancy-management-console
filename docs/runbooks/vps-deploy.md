@@ -740,3 +740,14 @@ node dist/jobs/demo-login.js expire     # revokes every p* login past its expiry
 the generated password to `DEMO_LOGIN_CREDENTIAL_TO` (which must pass the
 allowlist) and prints label, user and expiry only. `revoke` sets the user
 `inactive` and deletes its sessions.
+
+Notes:
+
+- An **empty** `MAIL_RECIPIENT_ALLOWLIST` counts as unset and sends to
+  everyone. Before the first prospect login, check on the demo installation
+  that the variable is set.
+- If `create` fails after the user was made (state file not writable), an
+  untracked login may exist; run `revoke --label pNN` for it. Do not run two
+  `create` commands at the same time.
+- The seed jobs now ship in every release. Their guard checks `NODE_ENV`
+  only; never run them on production.

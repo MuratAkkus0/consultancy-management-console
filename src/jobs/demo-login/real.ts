@@ -2,7 +2,7 @@
 // (like the demo seed), drizzle for status/sessions, a JSON state file, the
 // real mailer. Not unit-tested; the logic is in ./core.ts.
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { desc, eq } from "drizzle-orm";
 import { env } from "../../config/env.js";
@@ -45,6 +45,8 @@ export const buildDeps = (): DemoLoginDeps => {
       await mkdir(dirname(stateFile), { recursive: true });
       const tmp = `${stateFile}.tmp`;
       await writeFile(tmp, JSON.stringify(state, null, 2), { mode: 0o600 });
+      // mode only applies to a new file; a stale .tmp keeps its old one.
+      await chmod(tmp, 0o600);
       await rename(tmp, stateFile);
     },
     createUser: async ({ email, name, password, role }) => {
