@@ -109,7 +109,7 @@ restore_one() { # <inst> <backup dir> <source container>
 # Stale sweep: containers (and their anonymous volumes) of an earlier run that
 # was killed before its trap could run.
 while read -r stale; do
-  [ -n "$stale" ] && docker rm -f -v "$stale" >/dev/null 2>&1 || true
+  if [ -n "$stale" ]; then docker rm -f -v "$stale" >/dev/null 2>&1 || true; fi
 done < <(docker ps -aq --filter label=vps-restore-test=1 2>/dev/null || true)
 
 [ -r "$CONF" ] || { echo "vps-restore-test: $CONF missing" >&2; exit 2; }
