@@ -12,7 +12,7 @@ DIR="$(cd "$(dirname "$0")/.." && pwd)"
 MON="$DIR/vps-monitor"
 RT="$DIR/vps-restore-test"
 WORK="$(mktemp -d)"
-trap '[ -n "${KEEP:-}" ] || rm -rf "$WORK"' EXIT; echo "WORK=$WORK"
+trap '[ -n "${KEEP:-}" ] || rm -rf "$WORK"' EXIT
 FAILS=0
 pass() { echo "ok   - $1"; }
 fail() { echo "FAIL - $1" >&2; FAILS=$((FAILS + 1)); }
@@ -176,6 +176,10 @@ run ack "$end" >/dev/null
 run emit e2e-test:akk-1117 WARNING "injected line"
 out="$(run pending)"
 if [ "$(echo "$out" | grep -c ' e2e-test:akk-1117 ')" -eq 1 ] && ! echo "$out" | grep -q disk:vda4; then pass "only lines after the ack are pending"; else fail "pending after new line: $out"; fi
+run check
+if [ "$(run pending | grep -c ' e2e-test:akk-1117 ')" -eq 1 ] && ! alerts | grep -q "RESOLVED e2e-test"; then pass "check does not resolve keys raised with emit"; else fail "check resolved an emitted key: $(alerts)"; fi
+run clear e2e-test:akk-1117
+expect_line "clear resolves an emitted key" "$TS RESOLVED e2e-test:akk-1117 back to normal$"
 if run ack 999999 2>/dev/null; then fail "ack beyond file size accepted"; else pass "ack beyond file size refused"; fi
 if run emit 'bad key' WARNING x 2>/dev/null; then fail "bad key accepted"; else pass "emit refuses a malformed key"; fi
 # rotation only once everything is acked

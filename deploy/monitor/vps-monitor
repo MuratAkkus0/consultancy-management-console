@@ -169,13 +169,17 @@ cmd_check() {
   done < "$CONF"
   check_disk
 
-  # Resolve what this check owns and did not raise this round. Keys from
-  # 'emit' (restore-test:*) are resolved only by 'clear'.
+  # Resolve the kinds this check owns that it did not raise this round. Keys
+  # raised with 'emit' (restore-test:*, anything else) are resolved only by
+  # 'clear' / 'restore-ok', never here.
   local f key
   for f in "$STATE"/active/*; do
     [ -e "$f" ] || continue
     key="$(basename "$f")"; key="${key/__/:}"
-    case "$key" in restore-test:*) continue ;; esac
+    case "$key" in
+      web-down:* | api-down:* | disk:* | backup-stale:* | backup-failed:* | restore-test-stale:*) ;;
+      *) continue ;;
+    esac
     [ -n "${SEEN[$key]:-}" ] || resolve "$key" "back to normal"
   done
 }
