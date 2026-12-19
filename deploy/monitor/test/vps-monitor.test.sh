@@ -44,7 +44,7 @@ echo "$*" >> "$FAKE_DIR/docker.calls"
 case "$1" in
   inspect) echo "postgres:18.4-alpine3.23" ;;
   run) touch "$FAKE_DIR/container"; echo cid ;;
-  rm) rm -f "$FAKE_DIR/container" ;;
+  rm) [ -f "$FAKE_DIR/rm-broken" ] || rm -f "$FAKE_DIR/container" ;;
   ps) [ -f "$FAKE_DIR/container" ] && echo cid; true ;;
   exec)
     case "$*" in
@@ -57,8 +57,6 @@ case "$1" in
     esac ;;
 esac
 FAKE
-# The fake rm cannot really fail; simulate "not removed" by keeping the marker.
-sed -i 's|  rm) rm -f "$FAKE_DIR/container" ;;|  rm) [ -f "$FAKE_DIR/rm-broken" ] \|\| rm -f "$FAKE_DIR/container" ;;|' "$WORK/bin/docker"
 chmod +x "$WORK/bin/"*
 
 NOW="$(date -u +%s)"
@@ -79,7 +77,7 @@ run() { # vps-monitor with the fakes
 }
 rt() {
   PATH="$WORK/bin:$PATH" FAKE_DIR="$WORK/fake" VPS_MONITOR_CONF="$WORK/conf" \
-    VPS_MONITOR_STATE="$WORK/state" VPS_MONITOR_BIN="$MON" VPS_RESTORE_READY_TIMEOUT=2 "$RT" "$@"
+    VPS_MONITOR_STATE="$WORK/state" VPS_MONITOR_BIN="$MON" VPS_RESTORE_READY_TIMEOUT=2 "$RT"
 }
 alerts() { cat "$WORK/state/alerts.log" 2>/dev/null || true; }
 expect_line() { # <name> <regex>
@@ -95,7 +93,7 @@ TS='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
 setup
 run check; T=$((NOW + 300)) run check
 expect_count "healthy state gives no alert line (2 rounds)" 0
-[ -z "$(run pending)" ] && pass "pending prints nothing when there is nothing new" || fail "pending not empty"
+if [ -z "$(run pending)" ]; then pass "pending prints nothing when there is nothing new"; else fail "pending not empty"; fi
 
 # --- 2 consecutive failures ------------------------------------------------------
 setup
@@ -172,7 +170,7 @@ out="$(run pending)"
 end="$(echo "$out" | sed -n 's/^#end //p')"
 if echo "$out" | grep -q "CRITICAL disk:vda4" && [ "$end" = "$(stat -c %s "$WORK/state/alerts.log")" ]; then pass "pending shows new lines and the end offset"; else fail "pending: $out"; fi
 run ack "$end" >/dev/null
-[ -z "$(run pending)" ] && pass "after ack: pending empty (routine finishes at once)" || fail "pending after ack"
+if [ -z "$(run pending)" ]; then pass "after ack: pending empty (routine finishes at once)"; else fail "pending after ack"; fi
 run emit e2e-test:akk-1117 WARNING "injected line"
 out="$(run pending)"
 if [ "$(echo "$out" | grep -c ' e2e-test:akk-1117 ')" -eq 1 ] && ! echo "$out" | grep -q disk:vda4; then pass "only lines after the ack are pending"; else fail "pending after new line: $out"; fi
@@ -194,17 +192,17 @@ setup
 rm -f "$WORK/state/restore-ok-prod"
 out="$(rt 2>&1)" && rc=0 || rc=$?
 if [ "$rc" -eq 0 ] && echo "$out" | grep -q "prod: RESULT pass" && [ -s "$WORK/state/restore-ok-prod" ]; then pass "restore test pass records success"; else fail "restore pass: rc=$rc $out"; fi
-grep -q -- "--network none" "$WORK/fake/docker.calls" && grep -q "POSTGRES_HOST_AUTH_METHOD=trust" "$WORK/fake/docker.calls" && pass "throwaway container: no network, no password" || fail "docker run flags"
-grep -q "^rm -f -v vps-restore-test-prod-" "$WORK/fake/docker.calls" && [ ! -f "$WORK/fake/container" ] && pass "throwaway container removed" || fail "teardown"
+if grep -q -- "--network none" "$WORK/fake/docker.calls" && grep -q "POSTGRES_HOST_AUTH_METHOD=trust" "$WORK/fake/docker.calls"; then pass "throwaway container: no network, no password"; else fail "docker run flags"; fi
+if grep -q "^rm -f -v vps-restore-test-prod-" "$WORK/fake/docker.calls" && [ ! -f "$WORK/fake/container" ]; then pass "throwaway container removed"; else fail "teardown"; fi
 if grep -qi "password\|row data" <<<"$out"; then fail "restore log leaks: $out"; else pass "restore log holds no pg_restore output or credentials"; fi
 expect_count "restore pass: no alert line" 0
 
 setup
 echo 1 > "$WORK/fake/restore_rc"
 out="$(rt 2>&1)" && rc=0 || rc=$?
-[ "$rc" -ne 0 ] && pass "pg_restore failure: exit non-zero" || fail "restore fail rc"
+if [ "$rc" -ne 0 ]; then pass "pg_restore failure: exit non-zero"; else fail "restore fail rc"; fi
 expect_line "pg_restore failure: CRITICAL restore-test" "$TS CRITICAL restore-test:prod restore test: pg_restore of consultancy-x.dump failed \(exit 1\)$"
-[ ! -f "$WORK/fake/container" ] && pass "container removed after a failed restore too" || fail "no teardown after failure"
+if [ ! -f "$WORK/fake/container" ]; then pass "container removed after a failed restore too"; else fail "no teardown after failure"; fi
 if grep -q "row data" <<<"$out$(alerts)"; then fail "pg_restore stderr leaked"; else pass "pg_restore stderr not logged"; fi
 rm -f "$WORK/fake/restore_rc"
 rt >/dev/null 2>&1
