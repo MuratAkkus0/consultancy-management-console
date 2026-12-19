@@ -83,17 +83,26 @@ vps-monitor ack <offset> # after the tasks exist; rotates the file to alerts.log
 `vps-restore-test` (weekly, or by hand) for each installation with a backup dir:
 
 1. newest dump in the backup dir; image of the installation's Postgres container;
-2. `docker run --rm --network none --memory 384m --tmpfs /var/lib/postgresql:size=256m`
-   with trust auth: no network, so no password exists and no production
+2. `docker run --rm --network none --memory 384m --tmpfs /var/lib/postgresql:size=256m
+   -e PGDATA=/var/lib/postgresql/restore-data --security-opt no-new-privileges --pids-limit 256`
+   (PGDATA pinned inside the tmpfs, whatever the image's VOLUME) with trust auth: no network, so no password exists and no production
    credential is read; data lives in RAM only;
 3. `pg_restore --no-owner --no-privileges --exit-on-error`, its messages
    discarded (they can quote table content);
 4. checks: tables > 0 and `drizzle.__drizzle_migrations` > 0; the log gets
    counts (tables, migrations, rows) and timings only;
-5. the container is removed on every exit path (trap) and its absence checked.
+5. the container is removed on every exit path (trap) and its absence checked;
+   at start, leftovers of a killed run (label `vps-restore-test=1`) are removed
+   with `docker rm -f -v`.
 
 Pass → `vps-monitor restore-ok <inst>` (resolves `restore-test:<inst>`).
 Fail → `restore-test:<inst>` CRITICAL. Output: `journalctl --user -u vps-restore-test`.
+
+**Rules (Aegis, AKK-1124):** never add queries that read row values, never
+remove the `>/dev/null 2>&1` on `pg_restore`/`psql`, never add `set -x`; any
+such change needs Aegis review. Adding a `cmp_<inst>` line to
+`installations.conf` (a new installation under restore test) needs an Aegis
+review first.
 
 This tests that the dump restores. It is not the *Real restore* procedure in
 `vps-deploy.md` (erasure-ledger replay, backend start), which stays Murat-only.

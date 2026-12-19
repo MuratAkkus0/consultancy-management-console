@@ -11,6 +11,10 @@
 #   - has no network at all (--network none), so it runs with trust auth and
 #     no password exists; no production credential is read or passed;
 #   - keeps its data in a size-limited tmpfs (nothing on disk, nothing left);
+#     PGDATA is pinned inside that tmpfs, so no image (<=17 declares its
+#     VOLUME at .../data) can put customer data in an anonymous on-disk volume;
+#   - leftovers of a killed run (SIGKILL, host crash: the trap cannot run) are
+#     swept at the start via the vps-restore-test=1 label;
 #   - is removed on every exit path (trap), and the removal is checked.
 # The log holds only the dump file name and size, counts (tables, migrations,
 # rows), timings and exit codes. pg_restore's own messages are NOT printed:
@@ -56,6 +60,8 @@ restore_one() { # <inst> <backup dir> <source container>
   t0="$(date +%s)"
   docker run -d --rm --name "$name" --network none --memory "$MEM" \
     --tmpfs "/var/lib/postgresql:rw,size=$TMPFS_SIZE" \
+    -e PGDATA=/var/lib/postgresql/restore-data \
+    --security-opt no-new-privileges --pids-limit 256 \
     -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_USER=restore -e POSTGRES_DB=restore_check \
     --label vps-restore-test=1 "$image" >/dev/null
 
@@ -99,6 +105,12 @@ restore_one() { # <inst> <backup dir> <source container>
   "$MONITOR" restore-ok "$inst"
   log "$inst: RESULT pass"
 }
+
+# Stale sweep: containers (and their anonymous volumes) of an earlier run that
+# was killed before its trap could run.
+while read -r stale; do
+  [ -n "$stale" ] && docker rm -f -v "$stale" >/dev/null 2>&1 || true
+done < <(docker ps -aq --filter label=vps-restore-test=1 2>/dev/null || true)
 
 [ -r "$CONF" ] || { echo "vps-restore-test: $CONF missing" >&2; exit 2; }
 only="${1:-}"

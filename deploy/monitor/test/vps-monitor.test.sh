@@ -193,9 +193,18 @@ rm -f "$WORK/state/restore-ok-prod"
 out="$(rt 2>&1)" && rc=0 || rc=$?
 if [ "$rc" -eq 0 ] && echo "$out" | grep -q "prod: RESULT pass" && [ -s "$WORK/state/restore-ok-prod" ]; then pass "restore test pass records success"; else fail "restore pass: rc=$rc $out"; fi
 if grep -q -- "--network none" "$WORK/fake/docker.calls" && grep -q "POSTGRES_HOST_AUTH_METHOD=trust" "$WORK/fake/docker.calls"; then pass "throwaway container: no network, no password"; else fail "docker run flags"; fi
+if grep "^run " "$WORK/fake/docker.calls" | grep -q -- "-e PGDATA=/var/lib/postgresql/restore-data " && grep "^run " "$WORK/fake/docker.calls" | grep -q -- "--tmpfs /var/lib/postgresql:"; then pass "PGDATA pinned inside the tmpfs (C1)"; else fail "PGDATA not pinned: $(grep '^run ' "$WORK/fake/docker.calls")"; fi
+if grep "^run " "$WORK/fake/docker.calls" | grep -q -- "--security-opt no-new-privileges --pids-limit 256"; then pass "hardening flags on docker run"; else fail "hardening flags"; fi
+if grep "^run " "$WORK/fake/docker.calls" | grep -q -- "--label vps-restore-test=1"; then pass "container carries the sweep label"; else fail "label"; fi
 if grep -q "^rm -f -v vps-restore-test-prod-" "$WORK/fake/docker.calls" && [ ! -f "$WORK/fake/container" ]; then pass "throwaway container removed"; else fail "teardown"; fi
 if grep -qi "password\|row data" <<<"$out"; then fail "restore log leaks: $out"; else pass "restore log holds no pg_restore output or credentials"; fi
 expect_count "restore pass: no alert line" 0
+
+# stale sweep (C2): a leftover labelled container is removed with its volumes at start
+setup
+touch "$WORK/fake/container"
+out="$(rt 2>&1)" && rc=0 || rc=$?
+if grep -q "^ps -aq --filter label=vps-restore-test=1" "$WORK/fake/docker.calls" && [ "$(grep -n '^rm -f -v cid$' "$WORK/fake/docker.calls" | head -1 | cut -d: -f1)" -lt "$(grep -n '^run ' "$WORK/fake/docker.calls" | head -1 | cut -d: -f1)" ]; then pass "stale sweep removes labelled leftovers before the run (C2)"; else fail "stale sweep: $(cat "$WORK/fake/docker.calls")"; fi
 
 setup
 echo 1 > "$WORK/fake/restore_rc"
