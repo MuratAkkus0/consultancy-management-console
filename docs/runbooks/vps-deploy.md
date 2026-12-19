@@ -710,6 +710,34 @@ docker compose --env-file .env pull && docker compose --env-file .env up -d --wa
 it: `ALTER ROLE consultancy PASSWORD ...` inside the container, update `.env`,
 re-run `install.sh` (rewrites `app.env`), restart the backend.
 
+### Container logs (retention, AKK-847)
+
+Postgres logs to stderr (`logging_collector=off`, `log_statement=none`,
+`log_parameter_max_length_on_error=0`: no SQL text or parameters in the log).
+Docker keeps the stderr of both containers with the `json-file` driver,
+set per service in `compose.yaml`: **at most 3 files of 10 MB per container**
+(30 MB, oldest file dropped first). Recreating a container deletes its log.
+There is no other copy: the log is not shipped anywhere. For the AVV this is
+the log retention: "bounded by size, at most 30 MB per container, kept only
+on the server". The age depends on log volume (production Postgres: 32 KB
+after 10 days, measured 2026-12-19, so in practice the log covers the whole
+lifetime of the container).
+`deploy/infra/test/compose-logging.test.sh` (CI) fails if a service loses
+the block.
+
+The setting applies only when a container is **created**. A new installation
+(`install.sh`, `install-demo.sh`) gets it from the start. An existing stack
+keeps unbounded logs until its containers are recreated (`docker compose ...
+up -d --wait` after the new `compose.yaml` is in place), which restarts
+Postgres: a short database outage. For production that is a recorded owner
+decision plus a fresh backup first. Check after recreation:
+
+```bash
+docker inspect -f '{{.Name}} {{.HostConfig.LogConfig.Type}} {{.HostConfig.LogConfig.Config}}' \
+  consultancy-postgres consultancy-valkey
+# want: json-file map[max-file:3 max-size:10m]
+```
+
 ## Demo: switches for one external prospect (AKK-1044, AKK-1049)
 
 All of these are optional and change nothing while unset, so production is
