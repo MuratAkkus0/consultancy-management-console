@@ -413,7 +413,11 @@ ls -lt ~/backups/consultancy | head
 
 ### Restore test (weekly) and real restore
 
-Murat-only (as the installation user): restored data is content data.
+An automatic weekly restore test into a throwaway container, and alerts on
+stale or failed backups, run from `deploy/monitor/` (see `vps-monitoring.md`,
+AKK-1117). The commands below are the manual version.
+
+Restored data is content data: no human or agent views restored content. The automated `vps-restore-test` is the only allowed restore of the prod dump besides Murat's real restore (as the installation user).
 
 ```bash
 DUMP=~/backups/consultancy/<file>.dump

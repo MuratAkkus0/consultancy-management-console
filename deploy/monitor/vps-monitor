@@ -1,0 +1,229 @@
+#!/usr/bin/env bash
+#
+# VPS monitor (AKK-1117): uptime, disk and backup checks for the installations
+# that run under otto_agent, plus the alert file that Relay's hourly Paperclip
+# routine reads over ssh. The host holds no Paperclip credentials and never
+# pushes anything: it only appends lines to a file.
+#
+#   vps-monitor check              one round of checks (vps-monitor.timer, 5 min)
+#   vps-monitor pending            alert lines not acknowledged yet, then "#end <offset>"
+#                                  (prints nothing at all when there is nothing new)
+#   vps-monitor ack <offset>       mark everything up to <offset> as delivered
+#   vps-monitor emit <key> <WARNING|CRITICAL> <message>
+#                                  raise an alert from another script (restore test)
+#   vps-monitor clear <key>        resolve an alert raised with emit
+#
+# Alert line: <UTC time> <WARNING|CRITICAL|RESOLVED> <key> <message>
+#   key = <kind>:<name>, e.g. api-down:prod, disk:vda4, backup-stale:prod.
+# A key is written when it starts, when its severity changes, again every
+# VPS_MONITOR_REPEAT_H hours while it lasts, and once as RESOLVED when it ends.
+#
+# Installations come from installations.conf (see that file). Every setting
+# below can be overridden by the environment; the tests use that, and the
+# disk thresholds are tested by override, never by filling the disk.
+#
+# Nothing here reads database content, env files or secrets. Messages hold
+# URLs, HTTP codes, percentages, file names and ages only.
+set -euo pipefail
+
+CONF="${VPS_MONITOR_CONF:-$HOME/.config/vps-monitor/installations.conf}"
+STATE="${VPS_MONITOR_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/vps-monitor}"
+DISK_PATH="${VPS_MONITOR_DISK_PATH:-/}"
+DISK_WARN="${VPS_MONITOR_DISK_WARN:-80}"
+DISK_CRIT="${VPS_MONITOR_DISK_CRIT:-90}"
+FAILS_NEEDED="${VPS_MONITOR_FAILS:-2}"
+BACKUP_MAX_AGE_H="${VPS_MONITOR_BACKUP_MAX_AGE_H:-26}"
+RESTORE_MAX_AGE_H="${VPS_MONITOR_RESTORE_MAX_AGE_H:-192}" # 8 days: weekly test + slack
+REPEAT_H="${VPS_MONITOR_REPEAT_H:-6}"
+CURL_TIMEOUT="${VPS_MONITOR_CURL_TIMEOUT:-10}"
+ROTATE_BYTES="${VPS_MONITOR_ROTATE_BYTES:-262144}"
+
+ALERTS="$STATE/alerts.log"
+ACKED="$STATE/acked"
+
+umask 077
+mkdir -p "$STATE/active" "$STATE/fails"
+
+now() { echo "${VPS_MONITOR_NOW:-$(date -u +%s)}"; }
+stamp() { date -u -d "@$(now)" +%Y-%m-%dT%H:%M:%SZ; }
+
+# One writer at a time: the timer, the restore test and an ack can overlap.
+exec 9>"$STATE/lock"
+flock -w 60 9
+
+valid_key() { [[ "$1" =~ ^[a-z0-9-]+:[A-Za-z0-9._-]+$ ]]; }
+# Key -> file name ("api-down:prod" -> "api-down__prod").
+kfile() { echo "$STATE/active/${1//:/__}"; }
+
+append() { # <severity> <key> <message>
+  local msg="${3//$'\n'/ }"
+  printf '%s %s %s %s\n' "$(stamp)" "$1" "$2" "${msg:0:300}" >> "$ALERTS"
+}
+
+# Keys raised during this run of 'check'; everything else this check owns is
+# resolved at the end of the run.
+declare -A SEEN=()
+
+raise() { # <key> <WARNING|CRITICAL> <message>
+  local key="$1" sev="$2" msg="$3" f last_sev last_t
+  f="$(kfile "$key")"
+  SEEN["$key"]=1
+  if [ -f "$f" ]; then
+    read -r last_sev last_t < "$f" || true
+    if [ "$last_sev" = "$sev" ] && [ $(( $(now) - ${last_t:-0} )) -lt $(( REPEAT_H * 3600 )) ]; then
+      return 0
+    fi
+  fi
+  append "$sev" "$key" "$msg"
+  echo "$sev $(now)" > "$f"
+}
+
+resolve() { # <key> <message>
+  local f
+  f="$(kfile "$1")"
+  [ -f "$f" ] || return 0
+  append RESOLVED "$1" "$2"
+  rm -f "$f"
+}
+
+# --- checks --------------------------------------------------------------------
+
+# Consecutive-failure counter per check key; prints the new count.
+count_fail() { local f="$STATE/fails/${1//:/__}" n=0; [ -f "$f" ] && read -r n < "$f"; n=$((n + 1)); echo "$n" > "$f"; echo "$n"; }
+reset_fail() { rm -f "$STATE/fails/${1//:/__}"; }
+
+check_url() { # <key> <severity> <url> <ok-regex>
+  local key="$1" sev="$2" url="$3" ok="$4" code n
+  code="$(curl -sS -o /dev/null -m "$CURL_TIMEOUT" -w '%{http_code}' "$url" 2>/dev/null)" || true
+  code="${code:-000}"
+  if [[ "$code" =~ $ok ]]; then
+    reset_fail "$key"
+    return 0
+  fi
+  n="$(count_fail "$key")"
+  if [ "$n" -ge "$FAILS_NEEDED" ]; then
+    raise "$key" "$sev" "$url failed $n consecutive checks (last HTTP $code)"
+  else
+    # Not an alert yet: keep an open alert open, do not resolve it on the first miss.
+    [ -f "$(kfile "$key")" ] && SEEN["$key"]=1
+  fi
+  return 0
+}
+
+check_disk() {
+  local src pct key
+  read -r src pct < <(df -P "$DISK_PATH" | awk 'NR==2 {gsub("%","",$5); print $1, $5}')
+  key="disk:$(basename "$src")"
+  if [ "$pct" -ge "$DISK_CRIT" ]; then
+    raise "$key" CRITICAL "$src at ${pct}% (critical >= ${DISK_CRIT}%)"
+  elif [ "$pct" -ge "$DISK_WARN" ]; then
+    raise "$key" WARNING "$src at ${pct}% (warning >= ${DISK_WARN}%)"
+  fi
+}
+
+check_backup() { # <inst> <dir> <unit>
+  local inst="$1" dir="$2" unit="$3" newest t name age_h result
+  newest="$(find "$dir" -maxdepth 1 -type f -name '*.dump' -printf '%T@ %f\n' 2>/dev/null | sort -n | tail -n 1)"
+  if [ -z "$newest" ]; then
+    raise "backup-stale:$inst" CRITICAL "no dump in $dir"
+  else
+    t="${newest%% *}"; t="${t%.*}"; name="${newest#* }"
+    age_h=$(( ($(now) - t) / 3600 ))
+    if [ "$age_h" -ge "$BACKUP_MAX_AGE_H" ]; then
+      raise "backup-stale:$inst" CRITICAL "newest dump $name is ${age_h}h old (limit ${BACKUP_MAX_AGE_H}h)"
+    fi
+  fi
+  # Result= of the last run; consultancy-backup fails the unit when the S3
+  # upload or its read-back fails, so success means local dump + S3 read-back ok.
+  result="$(systemctl --user show "$unit" -p Result --value 2>/dev/null)" || result="unknown"
+  if [ "$result" != "success" ]; then
+    raise "backup-failed:$inst" CRITICAL "last $unit result: ${result:-unknown}"
+  fi
+}
+
+check_restore_age() { # <inst>
+  local inst="$1" f="$STATE/restore-ok-$1" t=0 age_h
+  [ -f "$f" ] && read -r t < "$f"
+  age_h=$(( ($(now) - t) / 3600 ))
+  if [ "$age_h" -ge "$RESTORE_MAX_AGE_H" ]; then
+    if [ "$t" -eq 0 ]; then
+      raise "restore-test-stale:$inst" WARNING "no successful restore test recorded yet"
+    else
+      raise "restore-test-stale:$inst" WARNING "last successful restore test ${age_h}h ago (limit ${RESTORE_MAX_AGE_H}h)"
+    fi
+  fi
+}
+
+cmd_check() {
+  [ -r "$CONF" ] || { echo "vps-monitor: $CONF missing" >&2; exit 2; }
+  local inst web api bdir bunit _rest
+  while read -r inst web api bdir bunit _rest; do
+    [[ -z "$inst" || "$inst" == \#* ]] && continue
+    [[ "$inst" =~ ^[a-z0-9-]+$ ]] || { echo "vps-monitor: bad installation name '$inst'" >&2; exit 2; }
+    [ "$web" != "-" ] && check_url "web-down:$inst" WARNING "$web" '^[23][0-9][0-9]$'
+    [ "$api" != "-" ] && check_url "api-down:$inst" CRITICAL "$api" '^2[0-9][0-9]$'
+    if [ "$bdir" != "-" ]; then
+      check_backup "$inst" "${bdir/#\~/$HOME}" "$bunit"
+      check_restore_age "$inst"
+    fi
+  done < "$CONF"
+  check_disk
+
+  # Resolve the kinds this check owns that it did not raise this round. Keys
+  # raised with 'emit' (restore-test:*, anything else) are resolved only by
+  # 'clear' / 'restore-ok', never here.
+  local f key
+  for f in "$STATE"/active/*; do
+    [ -e "$f" ] || continue
+    key="$(basename "$f")"; key="${key/__/:}"
+    case "$key" in
+      web-down:* | api-down:* | disk:* | backup-stale:* | backup-failed:* | restore-test-stale:*) ;;
+      *) continue ;;
+    esac
+    [ -n "${SEEN[$key]:-}" ] || resolve "$key" "back to normal"
+  done
+}
+
+cmd_pending() {
+  [ -f "$ALERTS" ] || return 0
+  local off=0 size
+  [ -f "$ACKED" ] && read -r off < "$ACKED"
+  size="$(stat -c %s "$ALERTS")"
+  [ "$off" -le "$size" ] || off=0 # file was replaced
+  [ "$size" -gt "$off" ] || return 0
+  tail -c +"$((off + 1))" "$ALERTS" | head -c "$((size - off))"
+  echo "#end $size"
+}
+
+cmd_ack() {
+  local want="$1" off=0 size
+  [[ "$want" =~ ^[0-9]+$ ]] || { echo "vps-monitor: ack needs a byte offset" >&2; exit 2; }
+  [ -f "$ACKED" ] && read -r off < "$ACKED"
+  size="$(stat -c %s "$ALERTS" 2>/dev/null || echo 0)"
+  [ "$want" -le "$size" ] || { echo "vps-monitor: offset $want beyond file size $size" >&2; exit 2; }
+  [ "$want" -gt "$off" ] && off="$want"
+  echo "$off" > "$ACKED"
+  # Rotate only when everything was delivered, so no line is ever skipped.
+  if [ "$off" -eq "$size" ] && [ "$size" -ge "$ROTATE_BYTES" ]; then
+    mv -f "$ALERTS" "$ALERTS.1"
+    echo 0 > "$ACKED"
+  fi
+  echo "acked $off"
+}
+
+case "${1:-check}" in
+  check) cmd_check ;;
+  pending) cmd_pending ;;
+  ack) cmd_ack "${2:-}" ;;
+  emit)
+    valid_key "${2:-}" && [[ "${3:-}" =~ ^(WARNING|CRITICAL)$ ]] || { echo "usage: vps-monitor emit <kind:name> <WARNING|CRITICAL> <message>" >&2; exit 2; }
+    raise "$2" "$3" "${4:-}" ;;
+  clear)
+    valid_key "${2:-}" || { echo "usage: vps-monitor clear <kind:name>" >&2; exit 2; }
+    resolve "$2" "${3:-back to normal}" ;;
+  restore-ok) # <inst>: record a successful restore test (vps-restore-test)
+    [[ "${2:-}" =~ ^[a-z0-9-]+$ ]] || { echo "usage: vps-monitor restore-ok <inst>" >&2; exit 2; }
+    now > "$STATE/restore-ok-$2"
+    resolve "restore-test:$2" "restore test passed" ;;
+  *) echo "usage: vps-monitor [check|pending|ack <offset>|emit <key> <sev> <msg>|clear <key>|restore-ok <inst>]" >&2; exit 2 ;;
+esac

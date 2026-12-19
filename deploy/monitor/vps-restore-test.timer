@@ -1,0 +1,11 @@
+# systemd USER unit for otto_agent. Installed by deploy/monitor/install.sh (AKK-1117).
+[Unit]
+Description=Weekly restore test (Sunday, after the nightly backup)
+
+[Timer]
+OnCalendar=Sun *-*-* 05:15:00
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target
