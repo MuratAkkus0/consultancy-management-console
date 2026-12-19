@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+#
+# Install or update the VPS monitor (AKK-1117) for the current user (otto_agent).
+# Run from a checkout of master:  bash deploy/monitor/install.sh
+# Re-running is safe: files are replaced, state (alert file, counters) is kept.
+# An existing installations.conf is kept unless INSTALL_CONF=1.
+set -euo pipefail
+
+[ "$(id -u)" -ne 0 ] || { echo "Run as otto_agent, not root." >&2; exit 1; }
+SRC="$(cd "$(dirname "$0")" && pwd)"
+BIN="$HOME/.local/bin"
+UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+CONFDIR="${XDG_CONFIG_HOME:-$HOME/.config}/vps-monitor"
+
+umask 077
+mkdir -p "$BIN" "$UNITS" "$CONFDIR"
+install -m 700 "$SRC/vps-monitor" "$BIN/vps-monitor"
+install -m 700 "$SRC/vps-restore-test" "$BIN/vps-restore-test"
+if [ ! -f "$CONFDIR/installations.conf" ] || [ "${INSTALL_CONF:-0}" = 1 ]; then
+  install -m 600 "$SRC/installations.conf" "$CONFDIR/installations.conf"
+fi
+for u in vps-monitor.service vps-monitor.timer vps-restore-test.service vps-restore-test.timer; do
+  install -m 644 "$SRC/$u" "$UNITS/$u"
+done
+systemctl --user daemon-reload
+systemctl --user enable --now vps-monitor.timer vps-restore-test.timer
+echo "installed; first check:"
+systemctl --user start vps-monitor.service
+systemctl --user list-timers vps-monitor.timer vps-restore-test.timer --no-pager

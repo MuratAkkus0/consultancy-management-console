@@ -1,0 +1,10 @@
+# systemd USER unit for otto_agent. Installed by deploy/monitor/install.sh (AKK-1117).
+[Unit]
+Description=VPS monitor: uptime, disk and backup checks (alert file for Relay)
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/vps-monitor check
+TimeoutStartSec=2min
+NoNewPrivileges=true

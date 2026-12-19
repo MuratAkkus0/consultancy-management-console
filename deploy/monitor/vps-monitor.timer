@@ -1,0 +1,11 @@
+# systemd USER unit for otto_agent. Installed by deploy/monitor/install.sh (AKK-1117).
+[Unit]
+Description=Run the VPS monitor every 5 minutes
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

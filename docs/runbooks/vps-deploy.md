@@ -413,6 +413,10 @@ ls -lt ~/backups/consultancy | head
 
 ### Restore test (weekly) and real restore
 
+An automatic weekly restore test into a throwaway container, and alerts on
+stale or failed backups, run from `deploy/monitor/` (see `vps-monitoring.md`,
+AKK-1117). The commands below are the manual version.
+
 Murat-only (as the installation user): restored data is content data.
 
 ```bash
