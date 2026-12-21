@@ -1,0 +1,10 @@
+# systemd USER unit for otto_agent. Installed by deploy/monitor/install.sh (AKK-1174).
+[Unit]
+Description=Paperclip dispatcher stall alarm (queued runs, no run started)
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/paperclip-stall-check
+TimeoutStartSec=3min
+NoNewPrivileges=true

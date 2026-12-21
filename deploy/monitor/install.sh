@@ -16,14 +16,23 @@ umask 077
 mkdir -p "$BIN" "$UNITS" "$CONFDIR"
 install -m 700 "$SRC/vps-monitor" "$BIN/vps-monitor"
 install -m 700 "$SRC/vps-restore-test" "$BIN/vps-restore-test"
+install -m 700 "$SRC/paperclip-stall-check" "$BIN/paperclip-stall-check"
 if [ ! -f "$CONFDIR/installations.conf" ] || [ "${INSTALL_CONF:-0}" = 1 ]; then
   install -m 600 "$SRC/installations.conf" "$CONFDIR/installations.conf"
 fi
-for u in vps-monitor.service vps-monitor.timer vps-restore-test.service vps-restore-test.timer; do
+for u in vps-monitor.service vps-monitor.timer vps-restore-test.service vps-restore-test.timer \
+  paperclip-stall-check.service paperclip-stall-check.timer; do
   install -m 644 "$SRC/$u" "$UNITS/$u"
 done
 systemctl --user daemon-reload
 systemctl --user enable --now vps-monitor.timer vps-restore-test.timer
+# Paperclip stall alarm (AKK-1174): needs a read token, so the timer is only
+# enabled once ~/.config/paperclip-stall-check/token exists (see runbook).
+if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/paperclip-stall-check/token" ]; then
+  systemctl --user enable --now paperclip-stall-check.timer
+else
+  echo "paperclip-stall-check: no token yet, timer left disabled"
+fi
 echo "installed; first check:"
 systemctl --user start vps-monitor.service
 systemctl --user list-timers vps-monitor.timer vps-restore-test.timer --no-pager
