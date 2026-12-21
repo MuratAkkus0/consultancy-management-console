@@ -19,8 +19,10 @@
 #   paperclip-stall:no-start  WARNING   no run started in PCSC_NO_START_MAX_MIN
 #                                       (120) minutes. Not evaluated 22:00-06:00
 #                                       Europe/Berlin: quiet nights have no runs.
-#   paperclip-stall:api       WARNING   API unreachable / not 200 on
-#                                       PCSC_FAILS (2) checks in a row.
+#   paperclip-stall:api       WARNING   API unreachable, not 200, not JSON or not
+#                                       a run list on PCSC_FAILS (2) checks in a
+#                                       row. The counter resets only after a run
+#                                       list was read successfully.
 #
 # Read-only: one GET of /api/companies/<id>/heartbeat-runs. The token is read
 # from a mode-600 file and handed to curl in a temporary mode-600 header file
@@ -94,6 +96,21 @@ resolve() { # <key> <message>
   notify RESOLVED "$key" "$2"
 }
 
+# api_fail <reason>: one failed check (HTTP error, unparseable or unexpected-shape
+# answer). Counts towards paperclip-stall:api and ends the run with exit 0, so a
+# broken answer never silently resets the counter or crashes the timer unit.
+api_fail() {
+  local n=0
+  if [ "$DRY" -eq 1 ]; then echo "WOULD COUNT api failure: $1"; exit 0; fi
+  [ -f "$STATE/api-fails" ] && read -r n < "$STATE/api-fails"
+  [[ "$n" =~ ^[0-9]+$ ]] || n=0
+  n=$((n + 1)); echo "$n" > "$STATE/api-fails"
+  if [ "$n" -ge "$FAILS_NEEDED" ]; then
+    raise "paperclip-stall:api" WARNING "Paperclip API heartbeat-runs failed $n checks in a row (last: $1)"
+  fi
+  exit 0
+}
+
 # --- fetch -----------------------------------------------------------------------
 RUNS="$WORK/runs.json"
 if [ -n "$INPUT" ]; then
@@ -107,32 +124,46 @@ else
     "$API/api/companies/$COMPANY/heartbeat-runs?limit=1000&summary=true" 2>/dev/null)" || true
   rm -f "$WORK/hdr"
   code="${code:-000}"
-  if [ "$code" != 200 ]; then
-    n=0; [ -f "$STATE/api-fails" ] && read -r n < "$STATE/api-fails"
-    n=$((n + 1)); echo "$n" > "$STATE/api-fails"
-    [ "$n" -ge "$FAILS_NEEDED" ] && raise "paperclip-stall:api" WARNING "Paperclip API heartbeat-runs failed $n checks in a row (last HTTP $code)"
-    exit 0
-  fi
-  rm -f "$STATE/api-fails"
-  resolve "paperclip-stall:api" "Paperclip API answers again"
+  [ "$code" = 200 ] || api_fail "HTTP $code"
 fi
 
 # --- evaluate --------------------------------------------------------------------
-# Prints: "<queued_count> <oldest_wait_min|-> <newest_start_min|-> <quiet 0|1>"
-read -r QCOUNT QOLD NEWEST IS_QUIET < <(python3 -I - "$RUNS" "$NOW" "$QUIET" <<'PY'
+# Prints: "<queued_count> <oldest_wait_min|-> <newest_start_min|-> <quiet 0|1>".
+# Exits 4 with a one-line reason on stderr when the answer is not JSON, is not a
+# run list (a list, or an object with a "runs"/"items" list) or has bad fields.
+rc=0
+VERDICT="$(python3 -I - "$RUNS" "$NOW" "$QUIET" 2>"$WORK/py.err" <<'PY'
 import json, sys
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 path, now, quiet = sys.argv[1], int(sys.argv[2]), sys.argv[3]
-with open(path) as fh:
-    data = json.load(fh)
-runs = data if isinstance(data, list) else data.get("runs", data.get("items", []))
+
+def bad(why):
+    print(why, file=sys.stderr)
+    sys.exit(4)
+
+try:
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+except (ValueError, OSError):
+    bad("unparseable response (not JSON)")
+if isinstance(data, list):
+    runs = data
+elif isinstance(data, dict) and isinstance(data.get("runs", data.get("items")), list):
+    runs = data.get("runs", data.get("items"))
+else:
+    bad("unexpected response shape (no run list)")
+if not all(isinstance(r, dict) for r in runs):
+    bad("unexpected response shape (run is not an object)")
 
 def ts(v):
     if not v:
         return None
-    return int(datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp())
+    try:
+        return int(datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp())
+    except (TypeError, ValueError, AttributeError):
+        bad("unexpected response shape (bad timestamp)")
 
 qwaits, starts = [], []
 for r in runs:
@@ -157,7 +188,18 @@ print(len(qwaits),
       ((now - max(starts)) // 60) if starts else "-",
       is_quiet)
 PY
-)
+)" || rc=$?
+if [ "$rc" -ne 0 ] || ! read -r QCOUNT QOLD NEWEST IS_QUIET <<< "$VERDICT" || [ -z "${IS_QUIET:-}" ]; then
+  reason="$(head -n 1 "$WORK/py.err" 2>/dev/null | tr -cd '[:print:]' | cut -c1-120)"
+  [ "$rc" -eq 4 ] && [ -n "$reason" ] || reason="unparseable response (evaluation failed, rc=$rc)"
+  api_fail "$reason"
+fi
+
+# A run list was read: the API works.
+if [ "$DRY" -eq 0 ]; then
+  rm -f "$STATE/api-fails"
+  resolve "paperclip-stall:api" "Paperclip API answers again"
+fi
 
 [ "$DRY" -eq 1 ] && echo "queued=$QCOUNT oldest_queued_min=$QOLD newest_start_min=$NEWEST quiet_hours=$IS_QUIET"
 
@@ -170,8 +212,12 @@ fi
 if [ "$IS_QUIET" -eq 1 ]; then
   [ "$DRY" -eq 1 ] && echo "no-start rule skipped (quiet hours $QUIET Europe/Berlin)"
 elif [ "$NEWEST" = "-" ] || [ "$NEWEST" -gt "$NO_START_MAX_MIN" ]; then
-  [ "$NEWEST" = "-" ] && NEWEST="(none in the last 1000 runs)"
-  raise "paperclip-stall:no-start" WARNING "no Paperclip run started for ${NEWEST} min (limit ${NO_START_MAX_MIN} min)"
+  if [ "$NEWEST" = "-" ]; then
+    msg="no Paperclip run has a start time in the last 1000 runs (limit ${NO_START_MAX_MIN} min)"
+  else
+    msg="no Paperclip run started for ${NEWEST} min (limit ${NO_START_MAX_MIN} min)"
+  fi
+  raise "paperclip-stall:no-start" WARNING "$msg"
 else
   resolve "paperclip-stall:no-start" "a run started ${NEWEST} min ago"
 fi

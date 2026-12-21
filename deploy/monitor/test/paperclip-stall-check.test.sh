@@ -121,7 +121,22 @@ has "retry: future retry ignored, past retry counted from its retry time" "$out"
 hasnt "retry: no alert" "$out" "WOULD RAISE"
 echo "[]" > "$WORK/runs.json"
 out="$(chk "$DAY" --input "$WORK/runs.json" --dry-run)"
-has "no runs at all (day): no-start fires" "$out" "WOULD RAISE WARNING paperclip-stall:no-start"
+has "no runs at all (day): no-start fires" "$out" "WOULD RAISE WARNING paperclip-stall:no-start no Paperclip run has a start time in the last 1000 runs"
+hasnt "no runs at all: no '(none ...) min' message" "$out" "\(none"
+
+# --- 3b. broken answers (B1, N1): counted as api failures, never a crash --------------
+for body in '<html>proxy error</html>' '{"error":"boom"}' '{"runs":"x"}' '[1,2]' '[{"status":"queued","createdAt":"nope"}]' ''; do
+  printf '%s' "$body" > "$WORK/runs.json"
+  rc=0; out="$(chk "$DAY" --input "$WORK/runs.json" --dry-run 2>&1)" || rc=$?
+  if [ "$rc" -eq 0 ] && grep -q "WOULD COUNT api failure" <<< "$out" && ! grep -q "WOULD RAISE\|Traceback" <<< "$out"; then
+    pass "broken answer '$body': counted as api failure, exit 0"
+  else
+    fail "broken answer '$body': rc=$rc out=$out"
+  fi
+done
+printf '%s' '{"items":[]}' > "$WORK/runs.json"
+out="$(chk "$DAY" --input "$WORK/runs.json" --dry-run)"
+has "object with items list is accepted" "$out" "queued=0 "
 
 # --- 4. quiet hours ---------------------------------------------------------------------
 runs "$NIGHT" "succeeded:200:180"
@@ -159,10 +174,29 @@ echo 401 > "$WORK/fake/code"
 chk "$DAY"
 hasnt "api: one failure is not an alert" "$(alerts)" "paperclip-stall:api"
 chk "$DAY"
-has "api: two failures raise WARNING" "$(alerts)" "WARNING paperclip-stall:api .*last HTTP 401"
+has "api: two failures raise WARNING" "$(alerts)" "WARNING paperclip-stall:api .*last: HTTP 401"
 echo 200 > "$WORK/fake/code"
 chk "$DAY"
 has "api: recovery resolves" "$(alerts)" "RESOLVED paperclip-stall:api"
+# B1: HTTP 200 with a non-JSON body must count, not reset the counter.
+setup
+printf 'tok-SECRET-123\n' > "$WORK/conf/token"; chmod 600 "$WORK/conf/token"
+printf '<html>Bad Gateway</html>' > "$WORK/fake/body"
+rc=0; chk "$DAY" 2>"$WORK/err" || rc=$?
+[ "$rc" -eq 0 ] && pass "non-JSON 200: exit 0" || fail "non-JSON 200: rc=$rc $(cat "$WORK/err")"
+hasnt "non-JSON 200: one failure is not an alert" "$(alerts)" "paperclip-stall:api"
+has "non-JSON 200: counter is 1" "$(cat "$WORK/state/api-fails")" "^1$"
+hasnt "non-JSON 200: no no-start alert from an empty read" "$(alerts)" "paperclip-stall:no-start"
+chk "$DAY"
+has "non-JSON 200: two in a row raise WARNING" "$(alerts)" "WARNING paperclip-stall:api .*last: unparseable response"
+has "non-JSON 200: notify WARNING" "$(notes)" "^WARNING paperclip-stall:api "
+printf '{"error":"Unauthorized"}' > "$WORK/fake/body"
+chk "$DAY"
+has "error object 200: still counted (3)" "$(cat "$WORK/state/api-fails")" "^3$"
+runs "$DAY" "succeeded:20:10"; cp "$WORK/runs.json" "$WORK/fake/body"
+chk "$DAY"
+has "valid run list: api resolves" "$(alerts)" "RESOLVED paperclip-stall:api"
+[ ! -e "$WORK/state/api-fails" ] && pass "valid run list: counter reset" || fail "counter not reset"
 hasnt "alerts.log never holds the token" "$(alerts)$(notes)" "SECRET"
 
 echo

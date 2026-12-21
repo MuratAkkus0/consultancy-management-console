@@ -146,7 +146,7 @@ on `http://127.0.0.1:3100` (the Paperclip container's loopback port) and raises:
 |---|---|---|
 | `paperclip-stall:queued` | CRITICAL | a run waited in `queued` > 60 min (from `createdAt`, or from `scheduledRetryAt` for retries; future retries skipped) |
 | `paperclip-stall:no-start` | WARNING | newest `startedAt` > 120 min ago, **only 06:00–22:00 Europe/Berlin** |
-| `paperclip-stall:api` | WARNING | API not 200 on 2 checks in a row (401 = token revoked) |
+| `paperclip-stall:api` | WARNING | 2 failed checks in a row: API not 200 (401 = token revoked), body not JSON, or not a run list (e.g. `{"error":...}`); the counter resets only after a run list was read |
 
 Alerts go to `vps-monitor emit/clear` (so they also show up in the hourly
 delivery once Paperclip recovers) **and** to the notify hook, called as
@@ -161,6 +161,16 @@ routines paused) can still trip `no-start`: acknowledge, or raise
 `PCSC_NO_START_MAX_MIN` in a drop-in. With > 1000 runs queued the oldest
 queued run may be outside the window; the alarm still fires, the age shown is
 then a lower bound.
+
+**Morning warning.** At 06:00 Berlin the `no-start` rule resumes while the
+newest start can be ~8 h old (last run before 22:00), so it warns until the
+first morning run starts. That is expected; it resolves by itself on the next
+check after a run starts.
+
+**Assumptions to confirm on the VPS before enabling:** the API honours
+`limit=1000` and returns the newest runs first (otherwise a stalled queue
+beyond the cap could be missed), and `python3` is >= 3.11 (`fromisoformat`
+needs it for timestamps with odd fractional digits).
 
 **Dry run** (changes nothing):
 
