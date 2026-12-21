@@ -1,0 +1,11 @@
+# systemd USER unit for otto_agent. Installed by deploy/monitor/install.sh (AKK-1174).
+[Unit]
+Description=Run the Paperclip stall alarm every 15 minutes
+
+[Timer]
+OnCalendar=*:2/15
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

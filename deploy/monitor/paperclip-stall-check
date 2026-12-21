@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+#
+# Paperclip run-dispatcher stall alarm (AKK-1174). Runs from a systemd user
+# timer on the VPS, so it keeps working when Paperclip stops dispatching runs
+# (AKK-1173: runs sat in "queued" for ~30 h and every alarm, being a Paperclip
+# routine itself, stalled with them).
+#
+#   paperclip-stall-check                 one check against the live API
+#   paperclip-stall-check --input F [--now EPOCH] [--dry-run]
+#                                         evaluate a saved heartbeat-runs JSON
+#                                         (tests, dry runs); --dry-run prints the
+#                                         verdict and changes no state
+#
+# Rules (keys go to 'vps-monitor emit' and to the optional notify hook):
+#   paperclip-stall:queued    CRITICAL  a run has waited in "queued" more than
+#                                       PCSC_QUEUED_MAX_MIN (60) minutes. Waiting
+#                                       starts at createdAt, or at scheduledRetryAt
+#                                       for a scheduled retry (future retries skip).
+#   paperclip-stall:no-start  WARNING   no run started in PCSC_NO_START_MAX_MIN
+#                                       (120) minutes. Not evaluated 22:00-06:00
+#                                       Europe/Berlin: quiet nights have no runs.
+#   paperclip-stall:api       WARNING   API unreachable / not 200 on
+#                                       PCSC_FAILS (2) checks in a row.
+#
+# Read-only: one GET of /api/companies/<id>/heartbeat-runs. The token is read
+# from a mode-600 file and handed to curl in a temporary mode-600 header file
+# (removed right after), never on the command line, never logged. Messages hold counts and ages only.
+#
+# Out-of-band delivery: if $CONFDIR/notify exists and is executable, it is
+# called as  notify <WARNING|CRITICAL|RESOLVED> <key> <message>  when an alert
+# starts, changes severity, repeats (PCSC_REPEAT_H, 6 h) or resolves. Without it
+# the alert only reaches alerts.log (read by the hourly Paperclip routine).
+set -euo pipefail
+
+CONFDIR="${PCSC_CONFDIR:-${XDG_CONFIG_HOME:-$HOME/.config}/paperclip-stall-check}"
+STATE="${PCSC_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/paperclip-stall-check}"
+API="${PCSC_API:-http://127.0.0.1:3100}"
+COMPANY="${PCSC_COMPANY:-69061700-0a02-4b45-b958-e74891c1674d}"
+QUEUED_MAX_MIN="${PCSC_QUEUED_MAX_MIN:-60}"
+NO_START_MAX_MIN="${PCSC_NO_START_MAX_MIN:-120}"
+QUIET="${PCSC_QUIET:-22-6}" # Europe/Berlin hours, start-end; "none" disables
+FAILS_NEEDED="${PCSC_FAILS:-2}"
+REPEAT_H="${PCSC_REPEAT_H:-6}"
+CURL_TIMEOUT="${PCSC_CURL_TIMEOUT:-20}"
+MONITOR="${PCSC_MONITOR:-vps-monitor}"
+
+INPUT="" NOW="" DRY=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --input) INPUT="$2"; shift 2 ;;
+    --now) NOW="$2"; shift 2 ;;
+    --dry-run) DRY=1; shift ;;
+    *) echo "usage: paperclip-stall-check [--input FILE] [--now EPOCH] [--dry-run]" >&2; exit 2 ;;
+  esac
+done
+NOW="${NOW:-$(date -u +%s)}"
+[[ "$NOW" =~ ^[0-9]+$ ]] || { echo "paperclip-stall-check: --now needs epoch seconds" >&2; exit 2; }
+
+umask 077
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+# --- state + delivery ------------------------------------------------------------
+if [ "$DRY" -eq 0 ]; then
+  mkdir -p "$STATE/active"
+  exec 9>"$STATE/lock"
+  flock -w 60 9
+fi
+
+notify() { # <sev> <key> <message>
+  local hook="$CONFDIR/notify"
+  [ -x "$hook" ] || return 0
+  timeout 60 "$hook" "$1" "$2" "$3" || echo "paperclip-stall-check: notify hook failed for $2" >&2
+}
+
+raise() { # <key> <sev> <message>
+  local key="$1" sev="$2" msg="$3" f last_sev="" last_t=0
+  if [ "$DRY" -eq 1 ]; then echo "WOULD RAISE $sev $key $msg"; return 0; fi
+  "$MONITOR" emit "$key" "$sev" "$msg" || echo "paperclip-stall-check: vps-monitor emit failed" >&2
+  f="$STATE/active/${key//:/__}"
+  [ -f "$f" ] && read -r last_sev last_t < "$f"
+  if [ "$last_sev" = "$sev" ] && [ $((NOW - last_t)) -lt $((REPEAT_H * 3600)) ]; then return 0; fi
+  echo "$sev $NOW" > "$f"
+  notify "$sev" "$key" "$msg"
+}
+
+resolve() { # <key> <message>
+  local key="$1" f
+  if [ "$DRY" -eq 1 ]; then echo "would resolve $key (if open)"; return 0; fi
+  f="$STATE/active/${key//:/__}"
+  "$MONITOR" clear "$key" "$2" || true
+  [ -f "$f" ] || return 0
+  rm -f "$f"
+  notify RESOLVED "$key" "$2"
+}
+
+# --- fetch -----------------------------------------------------------------------
+RUNS="$WORK/runs.json"
+if [ -n "$INPUT" ]; then
+  cp "$INPUT" "$RUNS"
+else
+  TOKEN_FILE="$CONFDIR/token"
+  [ -r "$TOKEN_FILE" ] || { echo "paperclip-stall-check: $TOKEN_FILE missing (not configured)" >&2; exit 3; }
+  [ "$(stat -c %a "$TOKEN_FILE")" = 600 ] || { echo "paperclip-stall-check: $TOKEN_FILE must be mode 600" >&2; exit 3; }
+  { printf 'Authorization: Bearer '; tr -d '\r\n' < "$TOKEN_FILE"; printf '\n'; } > "$WORK/hdr"
+  code="$(curl -sS -m "$CURL_TIMEOUT" -o "$RUNS" -w '%{http_code}' -H @"$WORK/hdr" \
+    "$API/api/companies/$COMPANY/heartbeat-runs?limit=1000&summary=true" 2>/dev/null)" || true
+  rm -f "$WORK/hdr"
+  code="${code:-000}"
+  if [ "$code" != 200 ]; then
+    n=0; [ -f "$STATE/api-fails" ] && read -r n < "$STATE/api-fails"
+    n=$((n + 1)); echo "$n" > "$STATE/api-fails"
+    [ "$n" -ge "$FAILS_NEEDED" ] && raise "paperclip-stall:api" WARNING "Paperclip API heartbeat-runs failed $n checks in a row (last HTTP $code)"
+    exit 0
+  fi
+  rm -f "$STATE/api-fails"
+  resolve "paperclip-stall:api" "Paperclip API answers again"
+fi
+
+# --- evaluate --------------------------------------------------------------------
+# Prints: "<queued_count> <oldest_wait_min|-> <newest_start_min|-> <quiet 0|1>"
+read -r QCOUNT QOLD NEWEST IS_QUIET < <(python3 -I - "$RUNS" "$NOW" "$QUIET" <<'PY'
+import json, sys
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+path, now, quiet = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+with open(path) as fh:
+    data = json.load(fh)
+runs = data if isinstance(data, list) else data.get("runs", data.get("items", []))
+
+def ts(v):
+    if not v:
+        return None
+    return int(datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp())
+
+qwaits, starts = [], []
+for r in runs:
+    s = ts(r.get("startedAt"))
+    if s is not None:
+        starts.append(s)
+    if r.get("status") != "queued":
+        continue
+    since = max(x for x in (ts(r.get("createdAt")), ts(r.get("scheduledRetryAt")), 0) if x is not None)
+    if since > now:  # scheduled retry in the future: not waiting yet
+        continue
+    qwaits.append(now - since)
+
+is_quiet = 0
+if quiet != "none":
+    a, b = (int(x) for x in quiet.split("-"))
+    h = datetime.fromtimestamp(now, timezone.utc).astimezone(ZoneInfo("Europe/Berlin")).hour
+    is_quiet = int(a <= h or h < b) if a > b else int(a <= h < b)
+
+print(len(qwaits),
+      (max(qwaits) // 60) if qwaits else "-",
+      ((now - max(starts)) // 60) if starts else "-",
+      is_quiet)
+PY
+)
+
+[ "$DRY" -eq 1 ] && echo "queued=$QCOUNT oldest_queued_min=$QOLD newest_start_min=$NEWEST quiet_hours=$IS_QUIET"
+
+if [ "$QOLD" != "-" ] && [ "$QOLD" -gt "$QUEUED_MAX_MIN" ]; then
+  raise "paperclip-stall:queued" CRITICAL "$QCOUNT Paperclip runs queued, oldest waiting ${QOLD} min (limit ${QUEUED_MAX_MIN} min): dispatcher may be stalled"
+else
+  resolve "paperclip-stall:queued" "no run queued longer than ${QUEUED_MAX_MIN} min"
+fi
+
+if [ "$IS_QUIET" -eq 1 ]; then
+  [ "$DRY" -eq 1 ] && echo "no-start rule skipped (quiet hours $QUIET Europe/Berlin)"
+elif [ "$NEWEST" = "-" ] || [ "$NEWEST" -gt "$NO_START_MAX_MIN" ]; then
+  [ "$NEWEST" = "-" ] && NEWEST="(none in the last 1000 runs)"
+  raise "paperclip-stall:no-start" WARNING "no Paperclip run started for ${NEWEST} min (limit ${NO_START_MAX_MIN} min)"
+else
+  resolve "paperclip-stall:no-start" "a run started ${NEWEST} min ago"
+fi

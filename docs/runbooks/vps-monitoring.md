@@ -123,3 +123,50 @@ Option (b) of AKK-1116. The routine (Relay, hourly) does:
 5. `vps-monitor ack <offset from #end>` only after every task/comment exists.
    A failed run leaves the lines pending, so the next run retries; the label
    lookup keeps that from creating duplicates.
+
+## Paperclip stall alarm (AKK-1174)
+
+Why: on 2026-12-20/21 Paperclip's run dispatcher stalled for ~30 h (AKK-1173).
+Every alarm we had, including the delivery routine above, is a Paperclip
+routine, so none of them ran. This check runs from a host timer instead.
+
+| Item | Where |
+|---|---|
+| Script | `deploy/monitor/paperclip-stall-check` → `~/.local/bin/paperclip-stall-check` |
+| Timer | `paperclip-stall-check.timer` (user unit, `*:2/15`, every 15 min) |
+| Token | `~/.config/paperclip-stall-check/token`, mode 600, one line; **not present = timer stays disabled** |
+| Notify hook | `~/.config/paperclip-stall-check/notify` (optional executable, out-of-band) |
+| State | `~/.local/state/paperclip-stall-check/` |
+| Tests | `bash deploy/monitor/test/paperclip-stall-check.test.sh` (CI) |
+
+It does one read-only `GET /api/companies/<id>/heartbeat-runs?limit=1000&summary=true`
+on `http://127.0.0.1:3100` (the Paperclip container's loopback port) and raises:
+
+| Key | Severity | When |
+|---|---|---|
+| `paperclip-stall:queued` | CRITICAL | a run waited in `queued` > 60 min (from `createdAt`, or from `scheduledRetryAt` for retries; future retries skipped) |
+| `paperclip-stall:no-start` | WARNING | newest `startedAt` > 120 min ago, **only 06:00–22:00 Europe/Berlin** |
+| `paperclip-stall:api` | WARNING | API not 200 on 2 checks in a row (401 = token revoked) |
+
+Alerts go to `vps-monitor emit/clear` (so they also show up in the hourly
+delivery once Paperclip recovers) **and** to the notify hook, called as
+`notify <WARNING|CRITICAL|RESOLVED> <key> <message>` on start, severity change,
+every 6 h while open, and on resolve. The hook is the only path that works
+while Paperclip is stalled; without it this check is only a log.
+
+**False positives.** Quiet nights have no runs, so `no-start` is not evaluated
+22:00–06:00 Berlin; `queued` is checked around the clock (a queued run is
+never normal for > 60 min). A long quiet daytime window (holidays, all
+routines paused) can still trip `no-start`: acknowledge, or raise
+`PCSC_NO_START_MAX_MIN` in a drop-in. With > 1000 runs queued the oldest
+queued run may be outside the window; the alarm still fires, the age shown is
+then a lower bound.
+
+**Dry run** (changes nothing):
+
+    paperclip-stall-check --input runs.json [--now <epoch>] --dry-run
+
+**Enable** (after the token is authorized): write the token file with mode 600,
+`bash deploy/monitor/install.sh`, then `systemctl --user start paperclip-stall-check.service`
+and check `journalctl --user -u paperclip-stall-check -n 20`.
+**Disable / roll back:** `systemctl --user disable --now paperclip-stall-check.timer`.
