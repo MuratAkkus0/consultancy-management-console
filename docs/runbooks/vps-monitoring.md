@@ -135,7 +135,9 @@ routine, so none of them ran. This check runs from a host timer instead.
 | Script | `deploy/monitor/paperclip-stall-check` → `~/.local/bin/paperclip-stall-check` |
 | Timer | `paperclip-stall-check.timer` (user unit, `*:2/15`, every 15 min) |
 | Token | `~/.config/paperclip-stall-check/token`, mode 600, one line; **not present = timer stays disabled** |
-| Notify hook | `~/.config/paperclip-stall-check/notify` (optional executable, out-of-band) |
+| Config dir | `~/.config/paperclip-stall-check/`, mode 700, owned by otto_agent (script refuses otherwise) |
+| Notify hook | `~/.config/paperclip-stall-check/notify` = `deploy/monitor/paperclip-stall-notify-brevo` (installed only when `brevo.conf` exists; refused if group/other-writable) |
+| Brevo config | `brevo.conf` (`to=`, `from=`, optional `from_name=`) and `brevo-key` (dedicated Brevo API key), both mode 600 in the config dir |
 | State | `~/.local/state/paperclip-stall-check/` |
 | Tests | `bash deploy/monitor/test/paperclip-stall-check.test.sh` (CI) |
 
@@ -176,7 +178,39 @@ needs it for timestamps with odd fractional digits).
 
     paperclip-stall-check --input runs.json [--now <epoch>] --dry-run
 
+**Data exposure (checked 2026-12-21, AKK-1176 #3).** `summary=true` still
+returns per-run `contextSnapshot` (issue/task ids, wake reason) and the keys
+`resultJson`, `error`, `stdoutExcerpt`, `stderrExcerpt` (null in the sample).
+The script reads only `status`, `createdAt`, `scheduledRetryAt` and
+`startedAt` and writes nothing else anywhere, but the token can read more.
+This is waiting on Aegis's decision on AKK-1176.
+
+**Token (AKK-1176).** Dedicated key `vps-stall-check` (never a key used
+elsewhere). Key id, not value: _recorded here at install_. Create it and write
+it straight into the file via stdin (never in a task, comment, shell history
+or CI). Keep the config dir out of any home backup.
+
+- **Rotate** every 90 days and on any suspicion: create a new key
+  `vps-stall-check-<yyyymmdd>`, write it to `token.new` (mode 600) and
+  `mv token.new token`, run `systemctl --user start paperclip-stall-check.service`
+  and check for HTTP 200 in the journal, then revoke the old key id and update
+  the key id above.
+- **Revoke** when this check is retired, the VPS is decommissioned, or the key's
+  owning agent is retired: `systemctl --user disable --now paperclip-stall-check.timer`,
+  revoke the key id, delete `token`. A revoked key shows as `paperclip-stall:api` (401).
+
+**E-mail hook.** One mail per alert start, severity change, 6-hourly repeat and
+resolve, through Brevo's transactional API, to the address in `brevo.conf`.
+The key goes in a mode-600 header file, never in argv. A failed send is logged
+(`notify hook failed`) and retried at the next repeat.
+
+**Unit hardening (open).** `ProtectSystem=strict`/`PrivateTmp` in a *user*
+unit need user-namespace support on the VPS; try them on the host before
+adding, so a failing sandbox cannot silence the alarm.
+
 **Enable** (after the token is authorized): write the token file with mode 600,
 `bash deploy/monitor/install.sh`, then `systemctl --user start paperclip-stall-check.service`
 and check `journalctl --user -u paperclip-stall-check -n 20`.
+Evidence to post (AKK-1176 #8): `stat` of dir and token, `curl` without token
+→ 401, one real run → 200, and `grep -c Bearer` = 0 on the journal and `alerts.log`.
 **Disable / roll back:** `systemctl --user disable --now paperclip-stall-check.timer`.
