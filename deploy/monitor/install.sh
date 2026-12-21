@@ -28,7 +28,14 @@ systemctl --user daemon-reload
 systemctl --user enable --now vps-monitor.timer vps-restore-test.timer
 # Paperclip stall alarm (AKK-1174): needs a read token, so the timer is only
 # enabled once ~/.config/paperclip-stall-check/token exists (see runbook).
-if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/paperclip-stall-check/token" ]; then
+PCSC_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/paperclip-stall-check"
+mkdir -p "$PCSC_DIR"
+chmod 700 "$PCSC_DIR"
+# E-mail hook only once Brevo is configured (brevo.conf + brevo-key).
+if [ -f "$PCSC_DIR/brevo.conf" ]; then
+  install -m 700 "$SRC/paperclip-stall-notify-brevo" "$PCSC_DIR/notify"
+fi
+if [ -f "$PCSC_DIR/token" ]; then
   systemctl --user enable --now paperclip-stall-check.timer
 else
   echo "paperclip-stall-check: no token yet, timer left disabled"

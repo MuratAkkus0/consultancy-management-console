@@ -58,6 +58,7 @@ runs() {
 setup() {
   rm -rf "$WORK/conf" "$WORK/state" "$WORK/mon" "$WORK/fake"
   mkdir -p "$WORK/conf" "$WORK/state" "$WORK/mon" "$WORK/fake"
+  chmod 700 "$WORK/conf"
   cat > "$WORK/conf/notify" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >> "$WORK/fake/notify.log"
@@ -198,6 +199,61 @@ chk "$DAY"
 has "valid run list: api resolves" "$(alerts)" "RESOLVED paperclip-stall:api"
 if [ ! -e "$WORK/state/api-fails" ]; then pass "valid run list: counter reset"; else fail "counter not reset"; fi
 hasnt "alerts.log never holds the token" "$(alerts)$(notes)" "SECRET"
+
+# --- 6. private config dir and hook (AKK-1176 #4/#7) ---------------------------------
+chmod 750 "$WORK/conf"
+rc=0; chk "$DAY" 2>/dev/null || rc=$?
+if [ "$rc" -eq 3 ]; then pass "config dir mode 750: refused"; else fail "conf 750: rc=$rc"; fi
+chmod 700 "$WORK/conf"
+setup
+printf 'tok-SECRET-123\n' > "$WORK/conf/token"; chmod 600 "$WORK/conf/token"
+runs "$DAY" "queued:90:-" "succeeded:200:10"
+cp "$WORK/runs.json" "$WORK/fake/body"
+chmod 722 "$WORK/conf/notify"
+err="$(chk "$DAY" 2>&1 >/dev/null || true)"
+has "writable hook: refused" "$err" "not private, not run"
+if [ -z "$(notes)" ]; then pass "writable hook: not executed"; else fail "writable hook ran: $(notes)"; fi
+
+# --- 7. Brevo e-mail hook (fake curl) -------------------------------------------------
+HOOK="$DIR/paperclip-stall-notify-brevo"
+setup
+hook() { env PATH="$WORK/bin:$PATH" FAKE_DIR="$WORK/fake" PCSC_CONFDIR="$WORK/conf" "$HOOK" "$@"; }
+rc=0; hook CRITICAL paperclip-stall:queued "msg" 2>/dev/null || rc=$?
+if [ "$rc" -eq 3 ]; then pass "brevo: not configured -> exit 3"; else fail "brevo unconfigured: rc=$rc"; fi
+printf 'to=alerts@example.test\nfrom=sender@example.test\n' > "$WORK/conf/brevo.conf"
+printf 'xkeysib-BREVOSECRET\n' > "$WORK/conf/brevo-key"
+chmod 600 "$WORK/conf/brevo.conf"; chmod 644 "$WORK/conf/brevo-key"
+rc=0; hook CRITICAL paperclip-stall:queued "msg" 2>/dev/null || rc=$?
+if [ "$rc" -eq 3 ]; then pass "brevo: key mode 644 refused"; else fail "brevo key 644: rc=$rc"; fi
+chmod 600 "$WORK/conf/brevo-key"
+cat > "$WORK/bin/curl" <<'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >> "$FAKE_DIR/curl.args"
+out=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    -H) [ "${2#@}" != "$2" ] && cp "${2#@}" "$FAKE_DIR/curl.hdr"; shift 2 ;;
+    --data-binary) cp "${2#@}" "$FAKE_DIR/curl.body"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+[ -n "$out" ] && echo '{}' > "$out"
+cat "$FAKE_DIR/code" 2>/dev/null || printf 201
+FAKE
+rc=0; hook CRITICAL paperclip-stall:queued "2 Paperclip runs queued, oldest waiting 90 min" || rc=$?
+if [ "$rc" -eq 0 ]; then pass "brevo: 201 -> exit 0"; else fail "brevo send: rc=$rc"; fi
+has "brevo: api-key header from file" "$(cat "$WORK/fake/curl.hdr")" "^api-key: xkeysib-BREVOSECRET$"
+hasnt "brevo: key never in argv" "$(cat "$WORK/fake/curl.args")" "BREVOSECRET"
+has "brevo: Brevo endpoint" "$(cat "$WORK/fake/curl.args")" "^https://api.brevo.com/v3/smtp/email$"
+body="$(cat "$WORK/fake/curl.body")"
+has "brevo: subject" "$body" '"subject": "\[CRITICAL\] Paperclip stall alarm: paperclip-stall:queued"'
+has "brevo: recipient from conf" "$body" '"to": \[\{"email": "alerts@example.test"\}\]'
+has "brevo: message in body" "$body" "oldest waiting 90 min"
+hasnt "brevo: no secret in body" "$body" "SECRET"
+echo 401 > "$WORK/fake/code"
+rc=0; hook RESOLVED paperclip-stall:queued "ok" 2>/dev/null || rc=$?
+if [ "$rc" -eq 1 ]; then pass "brevo: HTTP 401 -> exit 1"; else fail "brevo 401: rc=$rc"; fi
 
 echo
 if [ "$FAILS" -eq 0 ]; then echo "all paperclip-stall-check tests passed"; else echo "$FAILS paperclip-stall-check test(s) failed" >&2; exit 1; fi

@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+#
+# Out-of-band notify hook for paperclip-stall-check (AKK-1174): one e-mail per
+# call through Brevo's transactional API. Installed as
+# ~/.config/paperclip-stall-check/notify by install.sh, only when brevo.conf exists.
+#
+#   notify <WARNING|CRITICAL|RESOLVED> <key> <message>
+#
+# Config, all in the stall-check config dir (mode 700, owned by otto_agent):
+#   brevo.conf  mode 600, lines  to=<address>  from=<approved sender>  [from_name=<name>]
+#   brevo-key   mode 600, one line: a dedicated Brevo API key for this alarm only
+# The key goes to curl in a temporary mode-600 header file, never in argv or
+# logs. The mail holds severity, key, message (counts and ages only) and host.
+# Exit non-zero on any failure so paperclip-stall-check logs it.
+set -euo pipefail
+
+CONFDIR="${PCSC_CONFDIR:-${XDG_CONFIG_HOME:-$HOME/.config}/paperclip-stall-check}"
+BREVO_API="${PCSC_BREVO_API:-https://api.brevo.com/v3/smtp/email}"
+[ $# -eq 3 ] || { echo "usage: notify <severity> <key> <message>" >&2; exit 2; }
+SEV="$1" KEY="$2" MSG="$3"
+
+for f in "$CONFDIR/brevo.conf" "$CONFDIR/brevo-key"; do
+  [ -r "$f" ] || { echo "notify-brevo: $f missing" >&2; exit 3; }
+  [ "$(stat -c %u "$f")" = "$(id -u)" ] && [ "$(stat -c %a "$f")" = 600 ] \
+    || { echo "notify-brevo: $f must be ours, mode 600" >&2; exit 3; }
+done
+
+TO="" FROM="" FROM_NAME="Akkus Studio VPS alarm"
+while IFS='=' read -r k v; do
+  case "$k" in
+    to) TO="$v" ;;
+    from) FROM="$v" ;;
+    from_name) FROM_NAME="$v" ;;
+  esac
+done < "$CONFDIR/brevo.conf"
+[ -n "$TO" ] && [ -n "$FROM" ] || { echo "notify-brevo: brevo.conf needs to= and from=" >&2; exit 3; }
+
+umask 077
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+{ printf 'api-key: '; tr -d '\r\n' < "$CONFDIR/brevo-key"; printf '\n'; } > "$WORK/hdr"
+
+python3 -I - "$WORK/body.json" "$SEV" "$KEY" "$MSG" "$TO" "$FROM" "$FROM_NAME" "$(hostname -s)" <<'PY'
+import json, sys
+out, sev, key, msg, to, frm, frm_name, host = sys.argv[1:]
+text = (f"{sev}: {key}\n\n{msg}\n\nHost: {host}\n"
+        "Sent by paperclip-stall-check, outside Paperclip (AKK-1174). "
+        "Runbook: docs/runbooks/vps-monitoring.md, section 'Paperclip stall alarm'.\n")
+with open(out, "w") as fh:
+    json.dump({"sender": {"email": frm, "name": frm_name},
+               "to": [{"email": to}],
+               "subject": f"[{sev}] Paperclip stall alarm: {key}",
+               "textContent": text}, fh)
+PY
+
+code="$(curl -sS -m 20 -o "$WORK/resp" -w '%{http_code}' -X POST \
+  -H @"$WORK/hdr" -H 'content-type: application/json' -H 'accept: application/json' \
+  --data-binary @"$WORK/body.json" "$BREVO_API" 2>/dev/null)" || true
+rm -f "$WORK/hdr"
+case "${code:-000}" in
+  2??) exit 0 ;;
+  *) echo "notify-brevo: Brevo answered HTTP ${code:-000}" >&2; exit 1 ;;
+esac

@@ -32,6 +32,8 @@
 # called as  notify <WARNING|CRITICAL|RESOLVED> <key> <message>  when an alert
 # starts, changes severity, repeats (PCSC_REPEAT_H, 6 h) or resolves. Without it
 # the alert only reaches alerts.log (read by the hourly Paperclip routine).
+# The hook runs only if it and $CONFDIR are ours and not writable by others;
+# it never receives the token. paperclip-stall-notify-brevo is the e-mail hook.
 set -euo pipefail
 
 CONFDIR="${PCSC_CONFDIR:-${XDG_CONFIG_HOME:-$HOME/.config}/paperclip-stall-check}"
@@ -69,10 +71,21 @@ if [ "$DRY" -eq 0 ]; then
   flock -w 60 9
 fi
 
+# owned_private <path> <mode-regex>: owned by us and the mode matches (AKK-1176 #4/#7)
+owned_private() {
+  [ "$(stat -c %u "$1")" = "$(id -u)" ] && [[ "$(stat -c %a "$1")" =~ ^$2$ ]]
+}
+
 notify() { # <sev> <key> <message>
   local hook="$CONFDIR/notify"
   [ -x "$hook" ] || return 0
-  timeout 60 "$hook" "$1" "$2" "$3" || echo "paperclip-stall-check: notify hook failed for $2" >&2
+  # The hook is exec'd: refuse it unless we own it, it is not group/other
+  # writable, and the config dir is ours and private.
+  if ! owned_private "$CONFDIR" 700 || ! owned_private "$hook" '[0-7][0145][0145]'; then
+    echo "paperclip-stall-check: notify hook or $CONFDIR not private, not run" >&2
+    return 0
+  fi
+  timeout 60 "$hook" "$1" "$2" "$3" </dev/null || echo "paperclip-stall-check: notify hook failed for $2" >&2
 }
 
 raise() { # <key> <sev> <message>
@@ -118,7 +131,8 @@ if [ -n "$INPUT" ]; then
 else
   TOKEN_FILE="$CONFDIR/token"
   [ -r "$TOKEN_FILE" ] || { echo "paperclip-stall-check: $TOKEN_FILE missing (not configured)" >&2; exit 3; }
-  [ "$(stat -c %a "$TOKEN_FILE")" = 600 ] || { echo "paperclip-stall-check: $TOKEN_FILE must be mode 600" >&2; exit 3; }
+  owned_private "$CONFDIR" 700 || { echo "paperclip-stall-check: $CONFDIR must be ours, mode 700" >&2; exit 3; }
+  owned_private "$TOKEN_FILE" 600 || { echo "paperclip-stall-check: $TOKEN_FILE must be ours, mode 600" >&2; exit 3; }
   { printf 'Authorization: Bearer '; tr -d '\r\n' < "$TOKEN_FILE"; printf '\n'; } > "$WORK/hdr"
   code="$(curl -sS -m "$CURL_TIMEOUT" -o "$RUNS" -w '%{http_code}' -H @"$WORK/hdr" \
     "$API/api/companies/$COMPANY/heartbeat-runs?limit=1000&summary=true" 2>/dev/null)" || true
