@@ -83,7 +83,7 @@ setup
 # one run queued 90 min, one queued 5 min, last start 3 h ago
 runs "$DAY" "queued:90:-" "queued:5:-" "succeeded:200:180"
 out="$(chk "$DAY" --input "$WORK/runs.json" --dry-run)"
-echo "$out" | sed 's/^/     | /'
+while IFS= read -r line; do printf '     | %s\n' "$line"; done <<< "$out"
 has "dry run: verdict line" "$out" "queued=2 oldest_queued_min=90 newest_start_min=180 quiet_hours=0"
 has "dry run: queued rule fires" "$out" "WOULD RAISE CRITICAL paperclip-stall:queued 2 Paperclip runs queued, oldest waiting 90 min"
 has "dry run: no-start rule fires" "$out" "WOULD RAISE WARNING paperclip-stall:no-start"
@@ -158,10 +158,10 @@ has "06:00 Berlin is not quiet" "$out" "quiet_hours=0"
 # --- 5. live mode (fake curl) -------------------------------------------------------
 setup
 rc=0; chk "$DAY" 2>/dev/null || rc=$?
-[ "$rc" -eq 3 ] && pass "no token: exit 3 (not configured)" || fail "no token: rc=$rc"
+if [ "$rc" -eq 3 ]; then pass "no token: exit 3 (not configured)"; else fail "no token: rc=$rc"; fi
 printf 'tok-SECRET-123\n' > "$WORK/conf/token"; chmod 644 "$WORK/conf/token"
 rc=0; chk "$DAY" 2>/dev/null || rc=$?
-[ "$rc" -eq 3 ] && pass "token mode 644: refused" || fail "token 644: rc=$rc"
+if [ "$rc" -eq 3 ]; then pass "token mode 644: refused"; else fail "token 644: rc=$rc"; fi
 chmod 600 "$WORK/conf/token"
 runs "$DAY" "queued:90:-" "succeeded:200:10"
 cp "$WORK/runs.json" "$WORK/fake/body"
@@ -183,7 +183,7 @@ setup
 printf 'tok-SECRET-123\n' > "$WORK/conf/token"; chmod 600 "$WORK/conf/token"
 printf '<html>Bad Gateway</html>' > "$WORK/fake/body"
 rc=0; chk "$DAY" 2>"$WORK/err" || rc=$?
-[ "$rc" -eq 0 ] && pass "non-JSON 200: exit 0" || fail "non-JSON 200: rc=$rc $(cat "$WORK/err")"
+if [ "$rc" -eq 0 ]; then pass "non-JSON 200: exit 0"; else fail "non-JSON 200: rc=$rc $(cat "$WORK/err")"; fi
 hasnt "non-JSON 200: one failure is not an alert" "$(alerts)" "paperclip-stall:api"
 has "non-JSON 200: counter is 1" "$(cat "$WORK/state/api-fails")" "^1$"
 hasnt "non-JSON 200: no no-start alert from an empty read" "$(alerts)" "paperclip-stall:no-start"
@@ -196,7 +196,7 @@ has "error object 200: still counted (3)" "$(cat "$WORK/state/api-fails")" "^3$"
 runs "$DAY" "succeeded:20:10"; cp "$WORK/runs.json" "$WORK/fake/body"
 chk "$DAY"
 has "valid run list: api resolves" "$(alerts)" "RESOLVED paperclip-stall:api"
-[ ! -e "$WORK/state/api-fails" ] && pass "valid run list: counter reset" || fail "counter not reset"
+if [ ! -e "$WORK/state/api-fails" ]; then pass "valid run list: counter reset"; else fail "counter not reset"; fi
 hasnt "alerts.log never holds the token" "$(alerts)$(notes)" "SECRET"
 
 echo
