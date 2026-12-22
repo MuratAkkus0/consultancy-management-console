@@ -16,6 +16,11 @@ Files: `deploy/monitor/` in this repository.
 | `vps-monitor.{service,timer}` | `~/.config/systemd/user/` | every 5 minutes |
 | `vps-restore-test.{service,timer}` | `~/.config/systemd/user/` | Sunday 05:15 (±10 min, `Persistent=true`) |
 | `test/vps-monitor.test.sh` | (CI only) | fakes for curl/df/systemctl/docker |
+| `valkey-acl-watch` | `~/.local/bin/valkey-acl-watch` | Valkey ACL LOG → alert file (AKK-1227, see below) |
+| `valkey-acl-watch.{service,timer}` | `~/.config/systemd/user/` | every 15 minutes |
+| `user-dropins/service.d/50-akk1227-umask.conf` | `~/.config/systemd/user/service.d/` | `UMask=0077` for every user service |
+| `user-dropins/docker.service.d/50-akk1227-umask.conf` | `~/.config/systemd/user/docker.service.d/` | `UMask=0022` for rootless dockerd |
+| `test/valkey-acl-watch.test.sh` | (CI only) | fake docker + vps-monitor, synthetic ACL LOG |
 
 ## Install / update
 
@@ -214,3 +219,79 @@ and check `journalctl --user -u paperclip-stall-check -n 20`.
 Evidence to post (AKK-1176 #8): `stat` of dir and token, `curl` without token
 → 401, one real run → 200, and `grep -c Bearer` = 0 on the journal and `alerts.log`.
 **Disable / roll back:** `systemctl --user disable --now paperclip-stall-check.timer`.
+
+## Valkey ACL LOG watch (AKK-1227)
+
+Valkey does not log AUTH failures (Aegis, AKK-1226 item 3). `valkey-acl-watch`
+reads `ACL LOG 128` of each Valkey container every 15 minutes and raises
+`valkey-acl:<inst>` WARNING through `vps-monitor emit` when entries are newer
+than the last round. The entry alert is cleared right after it is emitted, so
+each batch of new entries produces exactly one WARNING line (plus a RESOLVED
+line) in the alert file; Relay's hourly routine turns it into a task and
+forwards **every** new entry to Aegis (AKK-1232: entries after the AKK-1224
+rotation window, or from any source other than the backend/host, are findings).
+
+| Item | Value |
+|---|---|
+| Instances | `prod=consultancy-valkey demo=demo-valkey` (`VALKEY_ACL_WATCH_INSTANCES`) |
+| State | `~/.local/state/valkey-acl-watch/<inst>.last` (newest `timestamp-last-updated`, ms) |
+| First run | records a baseline only, raises nothing |
+| Read failure | `valkey-acl:<inst>` WARNING "cannot read ACL LOG", exit 1; cleared once readable |
+| Look without changing anything | `valkey-acl-watch show` |
+
+**No password in argv.** The script runs `docker exec <ctr> sh -c 'REDISCLI_AUTH="$VALKEY_PASSWORD" exec valkey-cli --no-auth-warning ACL LOG 128'`
+with the single quotes intact, so `$VALKEY_PASSWORD` is expanded by the shell
+*inside* the container from its own environment. ACL LOG holds no attempted
+password: only reason, command, user, client address, count and times. The
+test checks that a synthetic password in the caller's environment never
+reaches docker's argv.
+
+Remove: `systemctl --user disable --now valkey-acl-watch.timer`, delete the
+two units, the script and `~/.local/state/valkey-acl-watch`, `daemon-reload`.
+
+## umask 077 for otto_agent (AKK-1227)
+
+Files created by this account must be private (Aegis, AKK-1226 item 1).
+Non-login `ssh <host> <cmd>` does not read `~/.profile`, so the umask is set
+in four places:
+
+| Where | Setting | In repo |
+|---|---|---|
+| `~/.profile` | `umask 077 # AKK-1227` (end of file) | no, host dotfile |
+| `~/.bashrc` | `umask 077 # AKK-1227` as line 2 (before the non-interactive `return`) | no, host dotfile |
+| `~/.config/systemd/user/service.d/50-akk1227-umask.conf` | `UMask=0077` for every user service | `deploy/monitor/user-dropins/` |
+| `~/.config/systemd/user/docker.service.d/50-akk1227-umask.conf` | `UMask=0022` for rootless dockerd only | `deploy/monitor/user-dropins/` |
+
+dockerd keeps 0022 on purpose: it creates volume and rootfs directories that
+the container users (postgres, valkey) must read; container processes get
+their own umask from the runtime. The more specific `docker.service.d` drop-in
+wins over the top-level `service.d` one.
+
+`install.sh` installs both drop-ins and runs `daemon-reload`. A drop-in only
+applies when the service next starts; `install.sh` does **not** restart dockerd
+(that would stop every container). Check: `systemctl --user show docker -p UMask`
+→ `0022`, `systemctl --user show vps-monitor -p UMask` → `0077`.
+
+Rollback: delete the drop-in(s), `systemctl --user daemon-reload`.
+
+### `as-user` wrapper (host-only, not in this repo)
+
+`~/.local/bin/as-user` runs a command as `studio` or `studio-staging` with that
+user's rootless Docker and systemd session through a sudo rule. It is not
+managed by any repository (it belongs to the host's user setup, next to the
+sudo rule), so it is documented here instead. AKK-1227 changed only its last
+line so that the target command runs with umask 077:
+
+```sh
+exec sudo -n -u "$u" -H env -C "/home/$u" XDG_RUNTIME_DIR="/run/user/$uid" \
+  DOCKER_HOST="unix:///run/user/$uid/docker.sock" \
+  DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+  /bin/sh -c 'umask 077; exec "$@"' as-user "$@"
+```
+
+(On the host this is one line.) Before AKK-1227 the line ended in `... "$@"`
+directly. The original is kept as `~/.local/bin/as-user.pre-akk1227`;
+rollback: `cp -p ~/.local/bin/as-user.pre-akk1227 ~/.local/bin/as-user`.
+Check: `as-user studio sh -c 'umask'` → `0077`. The sudo rule allows the target
+user with any command, so wrapping in `/bin/sh -c` needs no sudoers change.
+Do not edit the sudo rule or the studio users' own dotfiles from this account.

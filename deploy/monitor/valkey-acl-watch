@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+#
+# valkey-acl-watch (AKK-1227): Valkey does not log AUTH failures, so this reads
+# ACL LOG of each Valkey container and raises an alert through vps-monitor
+# (alert file read by Relay's hourly routine) when new entries appear.
+# Relay forwards every new entry to Aegis.
+#
+#   valkey-acl-watch            one round (valkey-acl-watch.timer, 15 min)
+#   valkey-acl-watch show       print current ACL LOG summary, change nothing
+#
+# The password never appears in argv: the inner shell expands $VALKEY_PASSWORD
+# from the container environment into REDISCLI_AUTH. ACL LOG itself does not
+# contain the attempted password; output holds reason, command name, user,
+# client address and times only.
+set -euo pipefail
+umask 077
+
+INSTANCES="${VALKEY_ACL_WATCH_INSTANCES:-prod=consultancy-valkey demo=demo-valkey}"
+STATE="${VALKEY_ACL_WATCH_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/valkey-acl-watch}"
+MONITOR="${VPS_MONITOR_BIN:-$HOME/.local/bin/vps-monitor}"
+mkdir -p "$STATE"
+
+# One line per entry: <ts-last-updated-ms> <ts-created-ms> <count> <reason> <object> <user> <addr>
+read_log() { # <container>
+  docker exec "$1" sh -c 'REDISCLI_AUTH="$VALKEY_PASSWORD" exec valkey-cli --no-auth-warning ACL LOG 128' |
+    awk '
+      function flush() { if (have) printf "%s %s %s %s %s %s %s\n", tlu, tc, cnt, reason, obj, user, addr; have=0 }
+      { line=$0; sub(/\r$/, "", line) }
+      key == "" { key=line; next }
+      {
+        v=line
+        if (key=="count") { flush(); have=1; cnt=v; reason=obj=user=addr="-"; tlu=tc=0 }
+        else if (key=="reason") reason=v
+        else if (key=="object") obj=v
+        else if (key=="username") user=v
+        else if (key=="timestamp-created") tc=v
+        else if (key=="timestamp-last-updated") tlu=v
+        else if (key=="client-info") { if (match(v, /addr=[^ ]+/)) addr=substr(v, RSTART+5, RLENGTH-5) }
+        key=""
+      }
+      END { flush() }'
+}
+
+iso() { date -u -d "@$(( $1 / 1000 ))" +%Y-%m-%dT%H:%M:%SZ; }
+
+rc=0
+for pair in $INSTANCES; do
+  inst="${pair%%=*}" ctr="${pair#*=}"
+  if ! entries="$(read_log "$ctr")"; then
+    echo "$inst: could not read ACL LOG from $ctr"
+    "$MONITOR" emit "valkey-acl:$inst" WARNING "valkey-acl-watch: cannot read ACL LOG of $ctr" || true
+    rc=1; continue
+  fi
+  if [ "${1:-}" = show ]; then
+    echo "== $inst ($ctr)"
+    while read -r tlu tc cnt reason obj user addr; do
+      [ -n "$tlu" ] && echo "  last=$(iso "$tlu") first=$(iso "$tc") count=$cnt reason=$reason cmd=$obj user=$user from=$addr"
+    done <<< "$entries"
+    continue
+  fi
+  # A read failure raised earlier is resolved once the log is readable again
+  # (no-op when nothing is active: entry alerts are cleared right after emit).
+  "$MONITOR" clear "valkey-acl:$inst" "ACL LOG of $ctr readable again" || true
+  f="$STATE/$inst.last"
+  max=0
+  while read -r tlu _; do [ -n "${tlu:-}" ] && [ "$tlu" -gt "$max" ] && max="$tlu"; done <<< "$entries"
+  if [ ! -f "$f" ]; then
+    echo "$max" > "$f"
+    echo "$inst: baseline recorded ($(grep -c . <<< "$entries" || true) existing entries, newest $( [ "$max" -gt 0 ] && iso "$max" || echo none))"
+    continue
+  fi
+  read -r last < "$f" || last=0
+  new="$(awk -v l="$last" '$1 > l' <<< "$entries")"
+  if [ -z "$new" ]; then
+    echo "$inst: no new ACL LOG entries"
+  else
+    n=0 total=0 summary=""
+    while read -r tlu tc cnt reason obj user addr; do
+      n=$((n + 1)); total=$((total + cnt))
+      echo "$inst: NEW last=$(iso "$tlu") first=$(iso "$tc") count=$cnt reason=$reason cmd=$obj user=$user from=$addr"
+      [ -z "$summary" ] && summary="latest $(iso "$tlu") reason=$reason cmd=$obj user=$user from=$addr"
+    done <<< "$new"
+    "$MONITOR" emit "valkey-acl:$inst" WARNING "valkey ACL LOG ($ctr): $n new entr(y/ies), $total failure(s); $summary; forward to Aegis" || rc=1
+    "$MONITOR" clear "valkey-acl:$inst" "valkey ACL LOG entries recorded" || true
+  fi
+  echo "$max" > "$f"
+done
+exit "$rc"

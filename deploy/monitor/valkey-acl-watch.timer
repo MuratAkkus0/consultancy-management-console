@@ -1,0 +1,11 @@
+# systemd USER unit for otto_agent (AKK-1227).
+[Unit]
+Description=Read Valkey ACL LOG every 15 minutes
+
+[Timer]
+OnCalendar=*:0/15
+Persistent=true
+AccuracySec=60s
+
+[Install]
+WantedBy=timers.target
