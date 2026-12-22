@@ -55,6 +55,24 @@ describe("request log redaction", () => {
     expect(output).toContain("page=2");
   });
 
+  it("does not log token/code/email/q values in the completion line", async () => {
+    lines.length = 0;
+    await request(app).get(
+      "/api/v1/public/pages/home?token=SYNTHETIC123&code=SYNTHETIC456&email=syn@example.test&q=SYNTHETICQ",
+    );
+    const output = lines.join("");
+    expect(output).toContain("/api/v1/public/pages/home");
+    for (const v of [
+      "SYNTHETIC123",
+      "SYNTHETIC456",
+      "syn@example.test",
+      "SYNTHETICQ",
+    ])
+      expect(output).not.toContain(v);
+    for (const k of ["statusCode", "reqId", "responseTime", "method"])
+      expect(output).toContain(k);
+  });
+
   it.each([
     ["/api/v1/students?search=a%40b.c", "/api/v1/students?search=[redacted]"],
     ["/api/v1/users?q=Jane+Doe&limit=5", "/api/v1/users?q=[redacted]&limit=5"],
@@ -63,7 +81,12 @@ describe("request log redaction", () => {
     ["/api/v1/users?q", "/api/v1/users?q=[redacted]"],
     ["/api/v1/users?search[]=Jane", "/api/v1/users?search[]=[redacted]"],
     ["/api/v1/users?email%5B0%5D=x", "/api/v1/users?email%5B0%5D=[redacted]"],
-    ["/api/v1/users?%E0=1", "/api/v1/users?%E0=1"],
+    ["/api/v1/users?%E0=1", "/api/v1/users?%E0=[redacted]"],
+    [
+      "/api/v1/public/pages/home?token=SYNTHETIC123&code=SYNTHETIC456&key=k&secret=s&password=p&session=x&page=1",
+      "/api/v1/public/pages/home?token=[redacted]&code=[redacted]&key=[redacted]&secret=[redacted]&password=[redacted]&session=[redacted]&page=1",
+    ],
+    ["/api/v1/users?status=a%40b.c", "/api/v1/users?status=[redacted]"],
     ["/api/v1/students", "/api/v1/students"],
     ["/api/auth/verify-email?token=abc", "/api/auth/verify-email"],
     ["/health?x=1", "/health?x=1"],

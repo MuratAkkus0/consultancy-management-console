@@ -9,9 +9,30 @@ import { serializeError } from "../lib/log-fields.js";
 const REQUEST_ID_PATTERN = /^[\w-]{1,64}$/;
 
 // Email links carry one-time tokens in the path and query; a log line must not
-// be enough to reset a password or verify an account. List filters on the API
-// can be a person's name or email, so those values are masked (AKK-142).
-const MASKED_QUERY_PARAMS = new Set(["search", "q", "email"]);
+// be enough to reset a password or verify an account. Filters can be a person's
+// name or email. So /api/v1 logs query values only for an allowlist of
+// pagination, sort and enum filter keys, and only when the value is a short
+// plain token; every other key is logged with its value redacted (AKK-1231).
+const LOGGED_QUERY_PARAMS = new Set([
+  "page",
+  "limit",
+  "offset",
+  "sortby",
+  "order",
+  "status",
+  "type",
+  "studentid",
+  "consultantid",
+  "documenttypeid",
+  "categoryid",
+  "userid",
+  "otheruserid",
+  "languageid",
+  "countryid",
+  "conversationid",
+  "authorid",
+]);
+const PLAIN_VALUE = /^[\w.:-]{0,64}$/;
 
 const maskQuery = (url: string): string => {
   const start = url.indexOf("?");
@@ -30,7 +51,12 @@ const maskQuery = (url: string): string => {
       }
       // `search[]=` and `search[0]=` count as `search`.
       const name = key.replace(/\[[^\]]*\]$/, "").toLowerCase();
-      return MASKED_QUERY_PARAMS.has(name) ? `${rawKey}=[redacted]` : pair;
+      const value = eq === -1 ? "" : pair.slice(eq + 1);
+      return LOGGED_QUERY_PARAMS.has(name) &&
+        eq !== -1 &&
+        PLAIN_VALUE.test(value)
+        ? pair
+        : `${rawKey}=[redacted]`;
     })
     .join("&");
   return `${url.slice(0, start)}?${query}`;
