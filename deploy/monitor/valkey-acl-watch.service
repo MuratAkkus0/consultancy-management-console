@@ -1,0 +1,9 @@
+# systemd USER unit for otto_agent (AKK-1227).
+[Unit]
+Description=Valkey ACL LOG watch (AUTH failures -> vps-monitor alert file)
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=DOCKER_HOST=unix://%t/docker.sock
+ExecStart=%h/.local/bin/valkey-acl-watch
