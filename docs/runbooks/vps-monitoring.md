@@ -117,14 +117,19 @@ This tests that the dump restores. It is not the *Real restore* procedure in
 Option (b) of AKK-1116. The routine (Relay, hourly) does:
 
 1. `ssh otto_agent@VPS '~/.local/bin/vps-monitor pending'`. **Empty output → finish at once.**
-2. Group the lines by key; the newest line per key counts.
+2. Group the lines by key. **Any WARNING/CRITICAL line in the batch counts,
+   even when a RESOLVED for the same key follows it** (AKK-1246): such a key
+   goes to step 3 with all its lines; the highest severity in the batch sets
+   the severity. Only a key whose lines in the batch are all RESOLVED goes to
+   step 4. Why: event-style alerts (`valkey-acl:*`) are emitted and cleared in
+   the same round, so "newest line wins" would drop a real security hit.
 3. WARNING/CRITICAL key: look for an open task (not done/cancelled) with label
    `vps-alert=<key>`. Found → comment the new lines there. None → create ONE
    task for Relay with that label.
    CRITICAL also: the same for Jarvis with label `vps-alert-jarvis=<key>`,
    asking for a short Turkish summary to Murat.
-4. RESOLVED key: comment on the open task(s) of that key; Relay closes its own
-   task after checking.
+4. RESOLVED-only key: comment on the open task(s) of that key; Relay closes its
+   own task after checking.
 5. `vps-monitor ack <offset from #end>` only after every task/comment exists.
    A failed run leaves the lines pending, so the next run retries; the label
    lookup keeps that from creating duplicates.
@@ -227,7 +232,8 @@ reads `ACL LOG 128` of each Valkey container every 15 minutes and raises
 `valkey-acl:<inst>` WARNING through `vps-monitor emit` when entries are newer
 than the last round. The entry alert is cleared right after it is emitted, so
 each batch of new entries produces exactly one WARNING line (plus a RESOLVED
-line) in the alert file; Relay's hourly routine turns it into a task and
+line) in the alert file; Relay's hourly routine turns it into a task (the
+Delivery rule counts the WARNING even though the RESOLVED follows it) and
 forwards **every** new entry to Aegis (AKK-1232: entries after the AKK-1224
 rotation window, or from any source other than the backend/host, are findings).
 
