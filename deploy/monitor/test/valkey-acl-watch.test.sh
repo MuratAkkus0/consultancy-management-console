@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2015  # "A && pass || fail": pass only echoes, so fail never runs after a pass
 #
 # Tests for deploy/monitor/valkey-acl-watch (AKK-1227, AKK-1240).
 # docker and vps-monitor are fakes: docker prints a synthetic ACL LOG in the
