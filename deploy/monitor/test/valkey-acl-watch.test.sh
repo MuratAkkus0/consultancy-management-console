@@ -100,6 +100,7 @@ grep -q 'last=2025-12-22T07:53:20Z .* reason=auth cmd=AUTH user=default from=10.
 
 # 7. The password is never in docker argv; the container expands it itself.
 if grep -q "SYNTHETIC-NOT-A-PASSWORD" "$FAKE_DIR/docker.calls"; then fail "password in argv"; else pass "no password in argv"; fi
+# shellcheck disable=SC2016  # literal on purpose: the container must expand it
 grep -qF 'REDISCLI_AUTH="$VALKEY_PASSWORD" exec valkey-cli --no-auth-warning ACL LOG 128' "$FAKE_DIR/docker.calls" \
   && pass "REDISCLI_AUTH expanded inside the container" || fail "docker argv: $(cat "$FAKE_DIR/docker.calls")"
 
